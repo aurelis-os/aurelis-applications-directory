@@ -1,0 +1,109 @@
+"""Tests for AppImage uninstaller."""
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from app_dir_launcher.config import Config
+from app_dir_launcher.uninstaller import AppImageUninstaller
+
+
+@pytest.fixture
+def mock_config(tmp_path: Path) -> Config:
+    config = Config(
+        watch_dir=tmp_path / 'Applications',
+        install_dir=tmp_path / '.local' / 'share' / 'appimages',
+        desktop_dir=tmp_path / '.local' / 'share' / 'applications',
+        poll_interval=30,
+        debounce_seconds=2,
+        ignore_patterns=[],
+    )
+    config.ensure_dirs()
+    return config
+
+
+@pytest.fixture
+def installed_app(mock_config: Config) -> Path:
+    app_dir = mock_config.install_dir / 'TestApp-1.0.0'
+    app_dir.mkdir(parents=True)
+    (app_dir / 'TestApp-1.0.0.desktop').write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Version=1.0.0
+Exec=/path/to/AppRun
+Icon=/path/to/icon.png
+""")
+    (app_dir / 'AppRun').write_text('#!/bin/sh\n')
+    (app_dir / 'AppRun').chmod(0o755)
+
+    apps_link = mock_config.desktop_dir / 'TestApp-1.0.0.desktop'
+    apps_link.symlink_to(app_dir / 'TestApp-1.0.0.desktop')
+
+    apps_name_link = mock_config.watch_dir / 'TestApp.desktop'
+    apps_name_link.symlink_to(app_dir / 'TestApp-1.0.0.desktop')
+
+    manifest_path = mock_config.install_dir / 'TestApp-1.0.0.manifest'
+    manifest = {
+        'name': 'TestApp',
+        'version': '1.0.0',
+        'desktop_name': 'TestApp-1.0.0.desktop',
+        'entries': [
+            {'path': str(app_dir), 'type': 'directory', 'size': 100},
+            {'path': str(app_dir / 'TestApp-1.0.0.desktop'), 'type': 'file', 'size': 200},
+            {'path': str(apps_link), 'type': 'symlink', 'size': 0},
+            {'path': str(apps_name_link), 'type': 'symlink', 'size': 0},
+            {'path': str(manifest_path), 'type': 'file', 'size': 500},
+        ],
+    }
+    manifest_path.write_text(json.dumps(manifest))
+
+    return app_dir
+
+
+async def test_uninstall_from_manifest(mock_config: Config, installed_app: Path):
+    uninstaller = AppImageUninstaller(mock_config)
+
+    desktop_path = mock_config.watch_dir / 'TestApp.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Version=1.0.0
+Exec=/path/to/AppRun
+Icon=/path/to/icon.png
+""")
+
+    with patch('app_dir_launcher.uninstaller.notify') as mock_notify:
+        result = await uninstaller.uninstall(desktop_path)
+        assert result is True
+        assert not installed_app.exists()
+        assert not (mock_config.install_dir / 'TestApp-1.0.0.manifest').exists()
+        mock_notify.assert_called()
+
+
+async def test_uninstall_missing_manual_cleanup(mock_config: Config):
+    uninstaller = AppImageUninstaller(mock_config)
+
+    desktop_path = mock_config.watch_dir / 'TestApp.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Version=1.0.0
+Exec=/path/to/AppRun
+Icon=/path/to/icon.png
+""")
+
+    with patch('app_dir_launcher.uninstaller.notify') as mock_notify:
+        result = await uninstaller.uninstall(desktop_path)
+        assert result is True
+        mock_notify.assert_called()
+
+
+async def test_uninstall_nonexistent_desktop(mock_config: Config):
+    uninstaller = AppImageUninstaller(mock_config)
+
+    desktop_path = mock_config.watch_dir / 'NonExistent.desktop'
+
+    result = await uninstaller.uninstall(desktop_path)
+    assert result is False

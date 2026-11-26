@@ -1,0 +1,414 @@
+"""Shared install/uninstall operations for AppImage handling."""
+
+import logging
+import os
+import shutil
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .config import Config
+from .desktop import DesktopFile
+from .utils import (
+    check_disk_space,
+    find_desktop_file,
+    get_appimage_version_from_filename,
+    get_file_mtime_iso,
+    run_cmd,
+    safe_rmtree,
+    write_json,
+)
+
+logger = logging.getLogger(__name__)
+
+ProgressCallback = Callable[[str, float], None]
+
+
+def cleanup_extract_dirs(install_dir: Path) -> int:
+    """Remove leftover extract-* temporary directories.
+
+    Returns the number of directories removed.
+    """
+    count = 0
+    for entry in install_dir.iterdir():
+        if entry.is_dir() and entry.name.startswith('extract-'):
+            try:
+                shutil.rmtree(entry)
+                logger.info('Cleaned up leftover extract directory: %s', entry)
+                count += 1
+            except OSError as e:
+                logger.warning('Failed to remove extract directory %s: %s', entry, e)
+    return count
+
+
+class InstallOperations:
+    def __init__(self, config: Config):
+        self.config = config
+
+    def install(
+        self, appimage_path: Path, progress_callback: ProgressCallback | None = None,
+        disposition: str = 'delete',
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Install an AppImage.
+
+        Returns (success, manifest_info) where manifest_info contains name, version, final_name, etc.
+        """
+        if not appimage_path.exists():
+            logger.warning('AppImage no longer exists: %s', appimage_path)
+            return False, None
+
+        if not check_disk_space(self.config.install_dir, appimage_path.stat().st_size * 3):
+            logger.error('Insufficient disk space for extraction')
+            return False, None
+
+        with tempfile.TemporaryDirectory(dir=self.config.install_dir, prefix='extract-') as tmpdir:
+            tmp_path = Path(tmpdir)
+            try:
+                return self._install_to_temp(appimage_path, tmp_path, progress_callback, disposition)
+            except Exception as e:
+                logger.error('Installation failed for %s: %s', appimage_path, e)
+                return False, None
+
+    def _install_to_temp(
+        self,
+        appimage_path: Path,
+        tmp_path: Path,
+        progress_callback: ProgressCallback | None = None,
+        disposition: str = 'delete',
+    ) -> tuple[bool, dict[str, Any] | None]:
+        if progress_callback:
+            progress_callback('Extract', 0.0)
+
+        if not os.access(appimage_path, os.X_OK):
+            appimage_path.chmod(appimage_path.stat().st_mode | 0o111)
+        run_cmd([str(appimage_path), '--appimage-extract'], cwd=tmp_path, check=True)
+
+        if progress_callback:
+            progress_callback('Extract', 0.25)
+
+        # Some AppImages extract to a real AppDir with squashfs-root as a symlink to it
+        squashfs = tmp_path / 'squashfs-root'
+        if squashfs.is_symlink():
+            extract_dir = squashfs.resolve()
+            squashfs.unlink()
+            logger.debug('squashfs-root was a symlink; using real dir %s', extract_dir)
+        else:
+            extract_dir = squashfs
+
+        desktop_file = find_desktop_file(extract_dir)
+        if not desktop_file:
+            logger.error('No .desktop file found in extracted AppImage: %s', appimage_path)
+            return False, None
+
+        desktop = DesktopFile.parse(desktop_file)
+        name = desktop.get_name() or appimage_path.stem
+        version = desktop.get_version()
+        if not version:
+            version = (
+                get_appimage_version_from_filename(appimage_path)
+                or get_file_mtime_iso(appimage_path).split('T')[0]
+            )
+            desktop.set_version(version)
+
+        safe_name = self._sanitize_name(name)
+        safe_version = self._sanitize_version(version)
+
+        final_name = f'{safe_name}-{safe_version}'
+        final_dir = self.config.install_dir / final_name
+
+        if final_dir.exists():
+            logger.info('Already installed: %s', final_name)
+            return True, {'name': name, 'version': version, 'final_name': final_name, 'final_dir': str(final_dir)}
+
+        if progress_callback:
+            progress_callback('Extract', 0.5)
+
+        shutil.move(str(extract_dir), str(final_dir))
+        logger.info('Extracted to %s', final_dir)
+
+        if progress_callback:
+            progress_callback('Add launcher', 0.5)
+
+        moved_desktop = find_desktop_file(final_dir)
+        if not moved_desktop:
+            logger.error('No .desktop file found after move: %s', final_dir)
+            return False, None
+        moved_desktop.rename(final_dir / f'{final_name}.desktop')
+        desktop = DesktopFile.parse(final_dir / f'{final_name}.desktop')
+        desktop.set_version(version)
+
+        app_run = final_dir / 'AppRun'
+        if not app_run.exists():
+            for candidate in final_dir.rglob('AppRun'):
+                if candidate.is_file():
+                    app_run = candidate
+                    break
+
+        icon_path = self._find_icon(final_dir, desktop.get_icon())
+
+        if progress_callback:
+            progress_callback('Add application icon', 0.75)
+
+        desktop.update_exec_icon(str(app_run), str(icon_path) if icon_path else '')
+        desktop.write()
+
+        if not desktop.validate():
+            logger.warning('Desktop file validation failed for %s', final_name)
+
+        apps_link = self.config.desktop_dir / f'{final_name}.desktop'
+        apps_link.symlink_to(final_dir / f'{final_name}.desktop')
+
+        apps_name_link = self.config.watch_dir / safe_name
+        if apps_name_link.exists() or apps_name_link.is_symlink():
+            apps_name_link = self.config.watch_dir / f'{safe_name} - {safe_version}'
+        apps_name_link.symlink_to(final_dir / f'{final_name}.desktop')
+
+        if progress_callback:
+            progress_callback('Test', 0.9)
+
+        if disposition == 'delete':
+            appimage_path.unlink()
+            logger.info('Removed original AppImage: %s', appimage_path)
+        elif disposition == 'pool':
+            pool_dir = self.config.watch_dir / 'Pool'
+            pool_dir.mkdir(exist_ok=True)
+            dest = pool_dir / appimage_path.name
+            shutil.move(str(appimage_path), str(dest))
+            logger.info('Moved AppImage to pool: %s', dest)
+        else:
+            logger.info('Keeping AppImage in place: %s', appimage_path)
+
+        manifest = self._create_manifest(
+            final_name, name, version, final_dir, apps_link, apps_name_link
+        )
+        manifest_path = self.config.install_dir / f'{final_name}.manifest'
+        write_json(manifest_path, manifest)
+
+        if progress_callback:
+            progress_callback('Test', 1.0)
+
+        logger.info('Successfully installed %s', final_name)
+        return True, {
+            'name': name,
+            'version': version,
+            'final_dir': str(final_dir),
+            'manifest_path': str(manifest_path),
+            'desktop_path': str(apps_link),
+            'apps_name_link': str(apps_name_link),
+        }
+
+    def _create_manifest(
+        self,
+        final_name: str,
+        name: str,
+        version: str,
+        final_dir: Path,
+        apps_link: Path,
+        apps_name_link: Path,
+    ) -> dict[str, Any]:
+        entries: list[dict[str, Any]] = []
+
+        def add_entry(path: Path, type_: str):
+            try:
+                size = path.stat().st_size if path.exists() else 0
+            except OSError:
+                size = 0
+            entries.append({'path': str(path), 'type': type_, 'size': size})
+
+        add_entry(final_dir, 'directory')
+        add_entry(final_dir / f'{final_name}.desktop', 'file')
+        add_entry(self.config.install_dir / f'{final_name}.manifest', 'file')
+        add_entry(apps_link, 'symlink')
+        add_entry(apps_name_link, 'symlink')
+
+        return {
+            'name': name,
+            'version': version,
+            'desktop_name': f'{final_name}.desktop',
+            'entries': entries,
+        }
+
+    def rename_watch_dir_link(self, manifest: dict) -> None:
+        """Rename the ~/Applications symlink for an existing install to '<NAME> v<VERSION>'."""
+        name = manifest.get('name', '')
+        version = manifest.get('version', '')
+        entries = manifest.get('entries', [])
+        watch_link_entry = next(
+            (e for e in entries if e['type'] == 'symlink' and
+             Path(e['path']).parent == self.config.watch_dir),
+            None,
+        )
+        if not watch_link_entry:
+            return
+        old_path = Path(watch_link_entry['path'])
+        new_name = f'{name} v{version}'
+        new_path = old_path.parent / new_name
+        if old_path.exists() or old_path.is_symlink():
+            old_path.rename(new_path)
+            watch_link_entry['path'] = str(new_path)
+            manifest_path = self.config.install_dir / f"{manifest.get('desktop_name', '').replace('.desktop', '')}.manifest"
+            if manifest_path.exists():
+                from .utils import write_json
+                write_json(manifest_path, manifest)
+            logger.info('Renamed watch dir link %s -> %s', old_path, new_path)
+
+    def _sanitize_name(self, name: str) -> str:
+        return ''.join(c if c.isalnum() or c in ' -_' else '_' for c in name).strip()
+
+    def _sanitize_version(self, version: str) -> str:
+        return ''.join(c if c.isalnum() or c in '.-_' else '_' for c in version).strip()
+
+    def _find_icon(self, extract_dir: Path, icon_hint: str | None) -> Path | None:
+        if icon_hint:
+            for ext in ['.png', '.svg', '.xpm', '.ico']:
+                icon_path = extract_dir / f'{icon_hint}{ext}'
+                if icon_path.exists():
+                    return icon_path
+                for found in extract_dir.rglob(f'{icon_hint}{ext}'):
+                    return found
+            for found in extract_dir.rglob(icon_hint):
+                if found.is_file():
+                    return found
+
+        for ext in ['.png', '.svg', '.xpm', '.ico']:
+            icons = list(extract_dir.rglob(f'*{ext}'))
+            if icons:
+                return max(icons, key=lambda p: p.stat().st_size)
+        return None
+
+
+class UninstallOperations:
+    def __init__(self, config: Config):
+        self.config = config
+
+    def uninstall(
+        self, desktop_path: Path, progress_callback: ProgressCallback | None = None
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Uninstall an AppImage based on its desktop file.
+
+        Returns (success, app_info) where app_info contains name, version.
+        """
+        if not desktop_path.exists():
+            logger.warning('Desktop file no longer exists: %s', desktop_path)
+            return False, None
+
+        try:
+            desktop = DesktopFile.parse(desktop_path)
+            name = desktop.get_name()
+            if not name:
+                logger.error('No Name in desktop file: %s', desktop_path)
+                return False, None
+
+            manifest = self._find_manifest(name)
+            if not manifest:
+                logger.warning('No manifest found for %s, attempting manual cleanup', name)
+                return self._manual_uninstall(name, desktop_path, progress_callback)
+
+            return self._uninstall_from_manifest(manifest, desktop_path, progress_callback)
+        except Exception as e:
+            logger.error('Uninstallation failed for %s: %s', desktop_path, e)
+            return False, None
+
+    def _find_manifest(self, name: str) -> dict[str, Any] | None:
+        for manifest_path in self.config.install_dir.glob('*.manifest'):
+            try:
+                from .utils import read_json
+                manifest = read_json(manifest_path)
+                if manifest.get('name') == name:
+                    return manifest
+            except Exception:
+                continue
+        return None
+
+    def _uninstall_from_manifest(
+        self,
+        manifest: dict[str, Any],
+        desktop_path: Path,
+        progress_callback: ProgressCallback | None = None,
+    ) -> tuple[bool, dict[str, Any] | None]:
+        name = manifest.get('name', 'Unknown')
+        version = manifest.get('version', 'Unknown')
+
+        if progress_callback:
+            progress_callback('Cleaning up', 0.0)
+
+        for entry in manifest.get('entries', []):
+            path = Path(entry['path'])
+            try:
+                safe_rmtree(path)
+                logger.debug('Removed %s', path)
+            except Exception as e:
+                logger.warning('Failed to remove %s: %s', path, e)
+
+        if progress_callback:
+            progress_callback('Cleaning up', 0.5)
+
+        try:
+            desktop_path.unlink(missing_ok=True)
+        except Exception as e:
+            logger.warning('Failed to remove original desktop file %s: %s', desktop_path, e)
+
+        if progress_callback:
+            progress_callback('Cleaning up', 1.0)
+
+        logger.info('Successfully uninstalled %s %s', name, version)
+        return True, {'name': name, 'version': version}
+
+    def _manual_uninstall(
+        self,
+        name: str,
+        desktop_path: Path,
+        progress_callback: ProgressCallback | None = None,
+    ) -> tuple[bool, dict[str, Any] | None]:
+        safe_name = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in name).strip()
+
+        if progress_callback:
+            progress_callback('Cleaning up', 0.0)
+
+        from .utils import read_json
+        for manifest_path in self.config.install_dir.glob(f'{safe_name}-*.manifest'):
+            try:
+                manifest = read_json(manifest_path)
+                return self._uninstall_from_manifest(manifest, desktop_path, progress_callback)
+            except Exception:
+                continue
+
+        if progress_callback:
+            progress_callback('Cleaning up', 0.3)
+
+        for installed_dir in self.config.install_dir.glob(f'{safe_name}-*'):
+            if installed_dir.is_dir():
+                try:
+                    safe_rmtree(installed_dir)
+                except Exception as e:
+                    logger.warning('Failed to remove %s: %s', installed_dir, e)
+
+        if progress_callback:
+            progress_callback('Cleaning up', 0.6)
+
+        for desktop_link in self.config.desktop_dir.glob(f'{safe_name}-*.desktop'):
+            try:
+                desktop_link.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        for apps_link in self.config.watch_dir.glob(f'{safe_name}*'):
+            try:
+                apps_link.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        if progress_callback:
+            progress_callback('Cleaning up', 0.9)
+
+        try:
+            desktop_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+        if progress_callback:
+            progress_callback('Cleaning up', 1.0)
+
+        logger.info('Manual uninstall completed for %s', name)
+        return True, {'name': name, 'version': 'Unknown'}

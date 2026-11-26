@@ -1,0 +1,119 @@
+"""Tests for desktop file handling."""
+
+from pathlib import Path
+
+from app_dir_launcher.desktop import DesktopFile
+
+
+def test_parse_desktop_file(tmp_path: Path):
+    desktop_path = tmp_path / 'test.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Version=1.0.0
+Exec=AppRun
+Icon=testapp
+Comment=A test application
+""")
+
+    desktop = DesktopFile.parse(desktop_path)
+    assert desktop.get_name() == 'TestApp'
+    assert desktop.get_version() == '1.0.0'
+    assert desktop.get_exec() == 'AppRun'
+    assert desktop.get_icon() == 'testapp'
+    assert desktop.get_type() == 'Application'
+
+
+def test_update_exec_icon(tmp_path: Path):
+    desktop_path = tmp_path / 'test.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Exec=AppRun
+Icon=testapp
+""")
+
+    desktop = DesktopFile.parse(desktop_path)
+    desktop.update_exec_icon('/absolute/path/AppRun', '/absolute/path/icon.png')
+    desktop.write()
+
+    content = desktop_path.read_text()
+    assert 'Exec=/absolute/path/AppRun' in content
+    assert 'Icon=/absolute/path/icon.png' in content
+
+
+def test_update_exec_icon_with_spaces(tmp_path: Path):
+    desktop_path = tmp_path / 'test.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Exec=AppRun
+Icon=testapp
+""")
+
+    desktop = DesktopFile.parse(desktop_path)
+    desktop.update_exec_icon('/absolute/path with spaces/AppRun', '/absolute/path/icon.png')
+    desktop.write()
+
+    content = desktop_path.read_text()
+    assert 'Exec="/absolute/path with spaces/AppRun"' in content
+    assert 'Icon=/absolute/path/icon.png' in content
+
+
+def test_write_new_desktop(tmp_path: Path):
+    desktop_path = tmp_path / 'new.desktop'
+    desktop = DesktopFile(desktop_path)
+    desktop.set_name('NewApp')
+    desktop.set_version('2.0.0')
+    desktop.set_exec('/path/to/AppRun')
+    desktop.set_icon('/path/to/icon.png')
+    desktop.write()
+
+    assert desktop_path.exists()
+    content = desktop_path.read_text()
+    assert 'Name=NewApp' in content
+    assert 'Version=2.0.0' in content
+    assert 'Exec=/path/to/AppRun' in content
+    assert 'Icon=/path/to/icon.png' in content
+
+
+def test_write_new_desktop_with_spaces(tmp_path: Path):
+    desktop_path = tmp_path / 'new.desktop'
+    desktop = DesktopFile(desktop_path)
+    desktop.set_name('NewApp')
+    desktop.set_version('2.0.0')
+    desktop.set_exec('/path with spaces/to/AppRun')
+    desktop.set_icon('/path/to/icon.png')
+    desktop.write()
+
+    assert desktop_path.exists()
+    content = desktop_path.read_text()
+    assert 'Name=NewApp' in content
+    assert 'Version=2.0.0' in content
+    assert 'Exec="/path with spaces/to/AppRun"' in content
+    assert 'Icon=/path/to/icon.png' in content
+
+
+def test_missing_version_fallback(tmp_path: Path):
+    desktop_path = tmp_path / 'test.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Exec=AppRun
+""")
+
+    desktop = DesktopFile.parse(desktop_path)
+    assert desktop.get_version() is None
+
+
+def test_validate_desktop_file(tmp_path: Path):
+    desktop_path = tmp_path / 'test.desktop'
+    desktop_path.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Exec=AppRun
+""")
+
+    desktop = DesktopFile.parse(desktop_path)
+    result = desktop.validate()
+    assert result is True

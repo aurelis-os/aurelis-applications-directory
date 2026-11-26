@@ -1,0 +1,177 @@
+"""Tests for file watcher."""
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from app_dir_launcher.utils import is_appimage
+from app_dir_launcher.watcher import FileWatcher
+
+
+@pytest.fixture
+def watch_dir(tmp_path: Path) -> Path:
+    d = tmp_path / 'watch'
+    d.mkdir()
+    return d
+
+
+def test_should_ignore():
+    def should_ignore(path: Path) -> bool:
+        return path.name.startswith('ignore-')
+
+    watcher = FileWatcher(Path('/tmp'), 30, 2, should_ignore)
+    assert watcher.should_ignore(Path('ignore-test.AppImage')) is True
+    assert watcher.should_ignore(Path('test.AppImage')) is False
+
+
+def test_is_appimage_extension():
+    """Test that is_appimage detects .appimage extension."""
+    assert is_appimage(Path('test.appimage')) is True
+    assert is_appimage(Path('test.AppImage')) is True
+    assert is_appimage(Path('test.txt')) is False
+
+
+async def test_scan_once_detects_new_appimage(watch_dir: Path):
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def should_ignore(path: Path) -> bool:
+        return False
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, should_ignore)
+
+    test_file = watch_dir / 'new.AppImage'
+    test_file.write_text('content')
+
+    await watcher.scan_once(callback)
+
+    # Wait for debounce time
+    await asyncio.sleep(0.2)
+
+    assert len(events) == 1
+    assert events[0][0].name == 'new.AppImage'
+    assert events[0][1] == 'created'
+
+
+async def test_scan_once_detects_deleted_file(watch_dir: Path):
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def should_ignore(path: Path) -> bool:
+        return False
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, should_ignore)
+
+    test_file = watch_dir / 'existing.AppImage'
+    test_file.write_text('content')
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+    events.clear()
+
+    test_file.unlink()
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    assert len(events) == 1
+    assert events[0][0].name == 'existing.AppImage'
+    assert events[0][1] == 'deleted'
+
+
+async def test_ignore_patterns(watch_dir: Path):
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def should_ignore(path: Path) -> bool:
+        return path.name.startswith('ignore-')
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, should_ignore)
+
+    ignored_file = watch_dir / 'ignore-test.AppImage'
+    ignored_file.write_text('content')
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    assert len(events) == 0
+
+
+async def test_desktop_file_not_detected(watch_dir: Path):
+    """Desktop files should not be detected as AppImages."""
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def should_ignore(path: Path) -> bool:
+        return False
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, should_ignore)
+
+    desktop_file = watch_dir / 'test.desktop'
+    desktop_file.write_text('[Desktop Entry]\nName=Test\n')
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    assert len(events) == 0
+
+
+async def test_non_appimage_extension_not_detected(watch_dir: Path):
+    """Files without .appimage extension should not be detected unless they have magic bytes."""
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def should_ignore(path: Path) -> bool:
+        return False
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, should_ignore)
+
+    # Create a file with .txt extension (not an AppImage)
+    test_file = watch_dir / 'test.txt'
+    test_file.write_text('content')
+    test_file.chmod(0o755)
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    assert len(events) == 0
+
+
+async def test_desktop_file_deletion_detected(watch_dir: Path):
+    """Desktop file deletions should be detected to trigger uninstall."""
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def should_ignore(path: Path) -> bool:
+        return False
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, should_ignore)
+
+    desktop_file = watch_dir / 'test.desktop'
+    desktop_file.write_text('[Desktop Entry]\nName=Test\n')
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+    events.clear()
+
+    desktop_file.unlink()
+
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    assert len(events) == 1
+    assert events[0][0].name == 'test.desktop'
+    assert events[0][1] == 'deleted'

@@ -1,0 +1,132 @@
+"""Tests for AppImage installer."""
+
+import shutil
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app_dir_launcher.config import Config
+from app_dir_launcher.installer import AppImageInstaller
+
+
+@pytest.fixture
+def mock_config(tmp_path: Path) -> Config:
+    config = Config(
+        watch_dir=tmp_path / 'Applications',
+        install_dir=tmp_path / '.local' / 'share' / 'appimages',
+        desktop_dir=tmp_path / '.local' / 'share' / 'applications',
+        poll_interval=30,
+        debounce_seconds=2,
+        ignore_patterns=[],
+    )
+    config.ensure_dirs()
+    return config
+
+
+@pytest.fixture
+def mock_appimage(tmp_path: Path, mock_config: Config) -> Path:
+    appimage = mock_config.watch_dir / 'TestApp-1.0.0.AppImage'
+    appimage.write_text('fake appimage')
+    appimage.chmod(0o755)
+    return appimage
+
+
+def create_extracted_structure(target: Path):
+    """Create the extracted AppImage structure directly in target."""
+    target.mkdir(parents=True, exist_ok=True)
+    (target / 'AppRun').write_text('#!/bin/sh\nexec ./testapp\n')
+    (target / 'AppRun').chmod(0o755)
+    (target / 'testapp').write_text("#!/bin/sh\necho 'running'\n")
+    (target / 'testapp').chmod(0o755)
+    desktop = target / 'testapp.desktop'
+    desktop.write_text("""[Desktop Entry]
+Type=Application
+Name=TestApp
+Version=1.0.0
+Exec=AppRun
+Icon=testapp
+Comment=A test application
+""")
+
+
+async def test_install_success(mock_config: Config, mock_appimage: Path):
+    installer = AppImageInstaller(mock_config)
+
+    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+        with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
+            with patch(
+                'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
+            ):
+                with patch('app_dir_launcher.installer.notify') as mock_notify:
+
+                    def run_cmd_side_effect(cmd, cwd, check):
+                        target = Path(cwd) / 'squashfs-root'
+                        if target.exists():
+                            shutil.rmtree(target)
+                        create_extracted_structure(target)
+                        return MagicMock(returncode=0)
+
+                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_find.side_effect = lambda p: p / 'testapp.desktop'
+
+                    result = await installer.install(mock_appimage)
+
+                    assert result is True
+                    mock_notify.assert_called()
+
+
+async def test_install_no_desktop_file(mock_config: Config, mock_appimage: Path):
+    installer = AppImageInstaller(mock_config)
+
+    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+        with patch('app_dir_launcher.operations.find_desktop_file', return_value=None):
+            with patch('app_dir_launcher.installer.notify') as mock_notify:
+                mock_run_cmd.return_value = MagicMock(returncode=0)
+
+                result = await installer.install(mock_appimage)
+
+                assert result is False
+                mock_notify.assert_called()
+
+
+async def test_install_already_exists(mock_config: Config, mock_appimage: Path):
+    installer = AppImageInstaller(mock_config)
+
+    final_dir = mock_config.install_dir / 'TestApp-1.0.0'
+    final_dir.mkdir(parents=True)
+    (final_dir / 'TestApp-1.0.0.desktop').write_text('[Desktop Entry]\nName=TestApp\n')
+
+    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+        with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
+            with patch(
+                'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
+            ):
+                with patch('app_dir_launcher.installer.notify') as mock_notify:
+
+                    def run_cmd_side_effect(cmd, cwd, check):
+                        target = Path(cwd) / 'squashfs-root'
+                        if target.exists():
+                            shutil.rmtree(target)
+                        target.mkdir()
+                        (target / 'testapp.desktop').write_text(
+                            '[Desktop Entry]\nName=TestApp\nVersion=1.0.0\nExec=AppRun\n'
+                        )
+                        return MagicMock(returncode=0)
+
+                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_find.side_effect = lambda p: p / 'testapp.desktop'
+
+                    result = await installer.install(mock_appimage)
+                    assert result is True
+                    mock_notify.assert_called()
+
+
+async def test_install_disk_space_check(mock_config: Config, mock_appimage: Path):
+    installer = AppImageInstaller(mock_config)
+
+    with patch('app_dir_launcher.operations.check_disk_space', return_value=False):
+        with patch('app_dir_launcher.installer.notify') as mock_notify:
+            result = await installer.install(mock_appimage)
+            assert result is False
+            mock_notify.assert_called()
