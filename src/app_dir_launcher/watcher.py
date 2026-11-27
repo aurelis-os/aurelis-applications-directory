@@ -164,6 +164,10 @@ class FileWatcher:
                     if self.should_ignore(path):
                         continue
                     if event_type == 'deleted':
+                        # Check if link is locked (update in progress)
+                        if is_desktop_file(path) and self._is_locked and self._is_locked(path.name):
+                            logger.debug('Skipping deleted event for locked link: %s', path.name)
+                            continue
                         if self._is_app_symlink and self._is_app_symlink(path.name):
                             logger.info('Detected deleted app symlink: %s', path.name)
                             self._schedule_immediate(path, 'deleted')
@@ -275,6 +279,10 @@ class FileWatcher:
             if name not in current:
                 path = self.watch_dir / name
                 if is_desktop_file(path):
+                    # Check if link is locked (update in progress)
+                    if self._is_locked and self._is_locked(name):
+                        logger.debug('Skipping deleted event for locked link: %s', name)
+                        continue
                     with self._lock:
                         self._pending_files[path] = 'deleted'
                 else:

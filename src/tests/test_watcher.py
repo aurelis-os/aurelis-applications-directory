@@ -208,3 +208,41 @@ async def test_process_pending_does_not_block_loop(watch_dir: Path):
     await watcher.scan_once(callback)
     task.cancel()
     assert ticks >= 3  # the loop kept running during the 0.6s stability wait
+
+
+async def test_locked_desktop_file_deletion_ignored(watch_dir: Path):
+    """Watcher should not dispatch deletion events for locked desktop files."""
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def is_locked(name: str) -> bool:
+        return name == 'locked.desktop'
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, lambda p: False, is_locked=is_locked)
+
+    # Create two desktop files
+    locked_file = watch_dir / 'locked.desktop'
+    locked_file.write_text('[Desktop Entry]\nName=Locked\n')
+    unlocked_file = watch_dir / 'unlocked.desktop'
+    unlocked_file.write_text('[Desktop Entry]\nName=Unlocked\n')
+
+    # Initial scan to establish baseline
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+    events.clear()
+
+    # Delete both files
+    locked_file.unlink()
+    unlocked_file.unlink()
+
+    # Scan again
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    # Only the unlocked file deletion should be reported
+    assert len(events) == 1
+    assert events[0][0].name == 'unlocked.desktop'
+    assert events[0][1] == 'deleted'
+
