@@ -6,6 +6,7 @@ from app_dir_launcher.utils import (
     atomic_write,
     find_desktop_file,
     get_file_mtime_iso,
+    is_within,
     read_json,
     safe_rmtree,
     sanitize_name,
@@ -83,3 +84,18 @@ def test_sanitize_name():
 def test_sanitize_version():
     assert sanitize_version('1.2.3-rc1') == '1.2.3-rc1'
     assert sanitize_version('1.2/3') == '1.2_3'
+
+
+def test_is_within(tmp_path: Path):
+    root = tmp_path / 'root'
+    root.mkdir()
+    inside = root / 'a'
+    inside.write_text('x')
+    outside = tmp_path / 'b'
+    outside.write_text('x')
+    assert is_within(inside, [root]) is True
+    assert is_within(outside, [root]) is False
+    assert is_within(root, [root]) is False  # the root itself is never removable
+    link = root / 'link'
+    link.symlink_to(outside)
+    assert is_within(link, [root]) is True  # the link lives inside root

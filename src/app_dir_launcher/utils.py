@@ -196,3 +196,23 @@ def sanitize_name(name: str) -> str:
 def sanitize_version(version: str) -> str:
     """Make a version string safe to use as a file name."""
     return ''.join(c if c.isalnum() or c in '.-_' else '_' for c in version).strip()
+
+
+def is_within(path: Path, roots: list[Path]) -> bool:
+    """True if `path` lies strictly inside one of `roots`.
+
+    The last path component is NOT resolved, so a symlink is judged by where the link
+    itself lives, not by where it points.
+    """
+    try:
+        candidate = path.parent.resolve() / path.name
+    except OSError:
+        return False
+    for root in roots:
+        try:
+            resolved_root = root.resolve()
+        except OSError:
+            continue
+        if candidate != resolved_root and resolved_root in candidate.parents:
+            return True
+    return False

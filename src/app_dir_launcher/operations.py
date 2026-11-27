@@ -15,6 +15,7 @@ from .utils import (
     find_desktop_file,
     get_appimage_version_from_filename,
     get_file_mtime_iso,
+    is_within,
     run_cmd,
     safe_rmtree,
     sanitize_name,
@@ -300,6 +301,9 @@ class UninstallOperations:
     def __init__(self, config: Config):
         self.config = config
 
+    def _allowed_roots(self) -> list[Path]:
+        return [self.config.install_dir, self.config.desktop_dir, self.config.watch_dir]
+
     def uninstall(
         self, desktop_path: Path, progress_callback: ProgressCallback | None = None
     ) -> tuple[bool, dict[str, Any] | None]:
@@ -352,8 +356,12 @@ class UninstallOperations:
         if progress_callback:
             progress_callback('Cleaning up', 0.0)
 
+        roots = self._allowed_roots()
         for entry in manifest.get('entries', []):
             path = Path(entry['path'])
+            if not is_within(path, roots):
+                logger.warning('Refusing to remove %s: outside managed directories', path)
+                continue
             try:
                 safe_rmtree(path)
                 logger.debug('Removed %s', path)

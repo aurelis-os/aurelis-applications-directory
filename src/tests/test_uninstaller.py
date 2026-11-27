@@ -107,3 +107,40 @@ async def test_uninstall_nonexistent_desktop(mock_config: Config):
 
     result = await uninstaller.uninstall(desktop_path)
     assert result is False
+
+
+async def test_manifest_path_outside_roots_is_not_removed(mock_config: Config):
+    uninstaller = AppImageUninstaller(mock_config)
+
+    victim = mock_config.install_dir.parent / 'victim.txt'
+    victim.write_text('do not delete')
+
+    evil_dir = mock_config.install_dir / 'Evil-1.0'
+    evil_dir.mkdir(parents=True)
+    (evil_dir / 'Evil-1.0.desktop').write_text("""[Desktop Entry]
+Type=Application
+Name=Evil
+Version=1.0
+Exec=/path/to/AppRun
+Icon=/path/to/icon.png
+""")
+
+    manifest_path = mock_config.install_dir / 'Evil-1.0.manifest'
+    manifest = {
+        'name': 'Evil',
+        'version': '1.0',
+        'desktop_name': 'Evil-1.0.desktop',
+        'entries': [
+            {'path': str(victim), 'type': 'file', 'size': 0},
+        ],
+    }
+    manifest_path.write_text(json.dumps(manifest))
+
+    desktop_path = mock_config.watch_dir / 'Evil-1.0.desktop'
+    desktop_path.symlink_to(evil_dir / 'Evil-1.0.desktop')
+
+    with patch('app_dir_launcher.uninstaller.notify'):
+        result = await uninstaller.uninstall(desktop_path)
+        assert result is True
+
+    assert victim.exists()
