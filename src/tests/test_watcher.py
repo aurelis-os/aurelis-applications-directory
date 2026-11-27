@@ -175,3 +175,15 @@ async def test_desktop_file_deletion_detected(watch_dir: Path):
     assert len(events) == 1
     assert events[0][0].name == 'test.desktop'
     assert events[0][1] == 'deleted'
+
+
+async def test_dispatch_logs_handler_errors(watch_dir: Path, caplog):
+    async def boom(path: Path, event_type: str):
+        raise RuntimeError('handler exploded')
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, lambda p: False)
+    watcher._callback = boom
+    watcher._loop = asyncio.get_running_loop()
+    watcher._dispatch(watch_dir / 'x', 'created')
+    await asyncio.sleep(0.2)
+    assert 'handler exploded' in caplog.text

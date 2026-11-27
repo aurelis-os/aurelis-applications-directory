@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -286,10 +287,22 @@ class FileWatcher:
             self._debounce_thread = threading.Thread(target=self._debounce_loop, daemon=True)
             self._debounce_thread.start()
 
+    def _dispatch(self, path: Path, event_type: str) -> None:
+        if not (self._loop and self._callback):
+            return
+        future = asyncio.run_coroutine_threadsafe(self._callback(path, event_type), self._loop)
+        future.add_done_callback(self._log_future_error)
+
+    @staticmethod
+    def _log_future_error(future) -> None:
+        if future.cancelled():
+            return
+        exc = future.exception()
+        if exc is not None:
+            logger.error('Event handler failed: %r', exc, exc_info=exc)
+
     def _debounce_loop(self) -> None:
         while not self._stop_debounce.is_set():
-            import time
-
             time.sleep(0.5)
 
             with self._lock:
@@ -299,10 +312,7 @@ class FileWatcher:
                 if event_type == 'deleted' or not file_path.exists():
                     with self._lock:
                         self._pending_files.pop(file_path, None)
-                    if self._loop and self._callback:
-                        asyncio.run_coroutine_threadsafe(
-                            self._callback(file_path, 'deleted'), self._loop
-                        )
+                    self._dispatch(file_path, 'deleted')
                     continue
 
                 if wait_for_stable_size(
@@ -310,7 +320,4 @@ class FileWatcher:
                 ):
                     with self._lock:
                         self._pending_files.pop(file_path, None)
-                    if self._loop and self._callback:
-                        asyncio.run_coroutine_threadsafe(
-                            self._callback(file_path, 'created'), self._loop
-                        )
+                    self._dispatch(file_path, 'created')
