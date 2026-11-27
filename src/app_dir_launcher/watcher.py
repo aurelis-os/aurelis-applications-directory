@@ -25,6 +25,7 @@ IN_ALL_EVENTS = (
 
 EventCallback = Callable[[Path, str], Awaitable[None]]
 AppSymlinkCheck = Callable[[str], bool]
+LockCheck = Callable[[str], bool]
 
 
 def is_desktop_file(file_path: Path) -> bool:
@@ -53,12 +54,14 @@ class FileWatcher:
         debounce_seconds: int,
         should_ignore: Callable[[Path], bool],
         is_app_symlink: AppSymlinkCheck | None = None,
+        is_locked: LockCheck | None = None,
     ):
         self.watch_dir = watch_dir
         self.poll_interval = poll_interval
         self.debounce_seconds = debounce_seconds
         self.should_ignore = should_ignore
         self._is_app_symlink = is_app_symlink
+        self._is_locked = is_locked
         self._inotify: inotify.adapters.Inotify | None = None
         self._running = False
         self._pending_files: dict[Path, str] = {}
@@ -235,6 +238,9 @@ class FileWatcher:
             if name not in current:
                 path = self.watch_dir / name
                 if is_desktop_file(path):
+                    if self._is_locked and self._is_locked(name):
+                        logger.debug('Skipping deleted event for locked link: %s', name)
+                        continue
                     self._schedule_immediate(path, 'deleted')
                 else:
                     self._schedule_debounce(path)

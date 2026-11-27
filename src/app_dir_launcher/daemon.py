@@ -7,7 +7,7 @@ import signal
 import sys
 from pathlib import Path
 
-from . import seen
+from . import seen, update_lock
 from .config import Config
 from .installer import AppImageInstaller
 from .operations import cleanup_extract_dirs
@@ -52,6 +52,7 @@ class Daemon:
             is_app_symlink=lambda name: (
                 self.uninstaller.find_manifest_by_link_name(name) is not None
             ),
+            is_locked=update_lock.is_locked,
         )
 
         self._loop = asyncio.get_running_loop()
@@ -215,5 +216,6 @@ class Daemon:
             is_app_symlink=lambda name: (
                 self.uninstaller.find_manifest_by_link_name(name) is not None
             ),
+            is_locked=update_lock.is_locked,
         )
         asyncio.run(self.watcher.scan_once(self._handle_event))
