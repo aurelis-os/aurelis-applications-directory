@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -112,10 +113,10 @@ def _extract_info(appimage_path: Path) -> tuple[dict[str, Any], Path | None]:
             found = _find_icon(extract_dir, icon_hint)
             if found:
                 # Copy icon out before tmpdir is deleted
-                import shutil
-
-                icon_tmp = Path(tempfile.mktemp(suffix=found.suffix, prefix='launch-icon-'))
-                shutil.copy2(found, icon_tmp)
+                fd, icon_name = tempfile.mkstemp(suffix=found.suffix, prefix='launch-icon-')
+                os.close(fd)
+                icon_tmp = Path(icon_name)
+                shutil.copyfile(found, icon_tmp)
                 icon_path = icon_tmp
     except Exception:
         pass
