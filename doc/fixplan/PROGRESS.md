@@ -35,7 +35,8 @@
 ## Phase 3 — manifest identity & update flow
 - [x] 3.1 manifest gets id + helpers
   done: 86700e8 — 49 passed
-- [ ] 3.2 find manifest by link / by desktop path
+- [x] 3.2 find manifest by link / by desktop path
+  done: c124340 — 51 passed
 - [ ] 3.3 daemon uses link lookup; cancel restores exact link
 - [ ] 3.4 update_lock gets expiry
 - [ ] 3.5 update flow: install first, remove old after
