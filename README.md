@@ -1,35 +1,26 @@
 # App Dir Launcher
 
-A Python daemon that monitors `~/Applications` for AppImage files, automatically installs them to `~/.local/share/appimages`, creates `.desktop` entries in `~/.local/share/applications` and `~/Applications`, and handles uninstallation when `.desktop` files are removed.
+A small Python daemon that watches `~/Applications` for AppImage files. When one appears, a PyQt6 wizard offers to install it: the AppImage is extracted, a launcher is added to the application menu, and a link is created in `~/Applications`. Deleting that link starts an uninstall wizard.
 
 ## Features
 
-- **Automatic AppImage installation** — Drop an `.AppImage` file into `~/Applications` and it's automatically extracted, integrated, and made launchable
-- **Desktop integration** — Creates proper `.desktop` files with `Exec` and `Icon` pointing to absolute paths
-- **Clean uninstallation** — Removing the `.desktop` file from `~/Applications` triggers complete removal of all installed files
-- **Manifest tracking** — JSON manifest tracks every file created for reliable uninstallation
-- **Version handling** — Extracts version from `.desktop` file, falls back to AppImage modification time
-- **Ignore patterns** — Configurable glob patterns to ignore specific files
-- **Desktop notifications** — Uses `notify-send` for install/uninstall notifications with launch actions
-- **Systemd user service** — Runs automatically on login, no root required
+- **Install wizard** — drop an `.AppImage` into `~/Applications` and a wizard shows its name, version and size, then installs it after you confirm
+- **Safe inspection** — with `unsquashfs` (package `squashfs-tools`) installed, an AppImage is inspected without being run; the file is executed only after you click Install
+- **Desktop integration** — the `.desktop` file gets an absolute `Exec` (arguments and field codes such as `%U` are kept) and an absolute `Icon`
+- **Uninstall by deleting the link** — delete the link in `~/Applications` and the uninstall wizard opens; Cancel puts the link back
+- **Manifest tracking** — a JSON manifest lists every installed path; only paths inside the managed directories are ever removed
+- **Several versions** — installing a newer version of an installed app lets you remove or keep the old one
+- **Rollback** — any failed install rolls back everything it created and keeps the AppImage
+- **Launch wizard** — `appimage-launch` (for double-click in a file manager) offers *Install* or *Run*
+- **Ignore patterns** — glob patterns to skip files
+- **Notifications** — `notify-send`, if available
+- **User service** — a systemd user service starts with the graphical session; no root required
 
 ## Installation
 
-### One-liner Install (Recommended)
+Per-user, no root needed. Requires Python 3.11+. `squashfs-tools` is recommended.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/aurelis-os/aurelis-applications-directory/main/install.sh | bash
-```
-
-This downloads and runs the install script which clones the repository and runs `make install`.
-
-### One-liner Uninstall
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/aurelis-os/aurelis-applications-directory/main/uninstall.sh | bash
-```
-
-### From Source
+### From source
 
 ```bash
 git clone https://github.com/aurelis-os/aurelis-applications-directory
@@ -37,156 +28,110 @@ cd aurelis-applications-directory
 make install
 ```
 
-This installs the Python package, installs and enables the systemd user service. The daemon will start automatically on your next login.
+`make install`:
 
-To start it immediately without logging out:
+- creates a private virtual environment in `~/.local/share/app-dir-launcher/venv`,
+- links the commands `app-dir-launcher` and `appimage-launch` into `~/.local/bin`,
+- installs and starts the user service with `app-dir-launcher --install-service`.
+
+The unit starts with your graphical session. Make sure `~/.local/bin` is in your `PATH`.
+
+### One-liner
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aurelis-os/aurelis-applications-directory/main/install.sh | bash
+```
+
+This clones the repository to `~/.local/share/aurelis-applications-directory` and runs `make install`. Set `APP_DIR_LAUNCHER_REF` to a tag or commit to pin a version.
+
+### Uninstall the launcher
+
+```bash
+make uninstall
+# or
+curl -fsSL https://raw.githubusercontent.com/aurelis-os/aurelis-applications-directory/main/uninstall.sh | bash
+```
+
+This removes the service, the command links and the private venv. Applications you installed with it are **not** touched.
+
+### Start without logging out
 
 ```bash
 systemctl --user start app-dir-launcher.service
 ```
 
-### Manual Run (for testing)
+### Manual run (for testing)
 
 ```bash
 make run
 ```
 
-This runs the daemon in test mode using `test/home` as `$HOME`.
+Runs the daemon in test mode with `test/home` as `$HOME` (needs a `.venv` in the project). Never test against your real home directory.
 
 ## Usage
 
-1. Place any `.AppImage` file in `~/Applications`
-2. The daemon detects it, extracts it, and creates desktop entries
-3. The application appears in your application menu
-4. To uninstall, delete the `.desktop` file from `~/Applications`
+See [doc/usage.md](doc/usage.md). In short:
+
+1. Copy an `.AppImage` into `~/Applications`.
+2. The install wizard opens. Choose what happens to the original file and click Install.
+3. The app appears in your application menu and as a link in `~/Applications`.
+4. To uninstall, delete that link. The uninstall wizard opens.
 
 ## Configuration
 
-### Config File: `~/.config/applications-directory-launcher/config.toml`
+Config directory: `~/.config/applications-directory-launcher/`
+
+| File | Purpose |
+| --- | --- |
+| `config.toml` | settings (all optional) |
+| `ignore` | glob patterns of files to ignore |
+| `lock.json` | temporary update locks, expire after 15 minutes |
+| `appimage-launch-prefs.json` | answers saved by `appimage-launch` |
+
+State directory: `~/.local/state/applications-directory-launcher/` contains `seen.json`, the AppImages that were already offered. A changed file is offered again; delete `seen.json` to be asked again about everything.
 
 ```toml
-# Directory to watch for AppImage files (default: ~/Applications)
 watch_dir = "~/Applications"
-
-# Directory where AppImages are extracted (default: ~/.local/share/appimages)
 install_dir = "~/.local/share/appimages"
-
-# Directory for .desktop files (default: ~/.local/share/applications)
 desktop_dir = "~/.local/share/applications"
-
-# Polling interval in seconds when inotify is unavailable (default: 30)
 poll_interval = 30
-
-# Debounce time in seconds for file size stability (default: 2)
 debounce_seconds = 2
 ```
 
-### Ignore File: `~/.config/applications-directory-launcher/ignore`
+Ignore file: one glob per line, `#` starts a comment. Details in [doc/config.md](doc/config.md).
 
-One glob pattern per line. Lines starting with `#` are comments.
-
-```
-# Ignore test files
-*test*.AppImage
-# Ignore specific app
-MyApp-*.AppImage
-```
-
-## Directory Structure
-
-After installation, the following structure is created:
+## What an install creates
 
 ```
 ~/.local/share/appimages/
-├── AppName-1.0.0/              # Extracted AppImage contents
-│   ├── AppRun
-│   ├── usr/
-│   └── ...
-├── AppName-1.0.0.desktop       # Desktop file (symlinked to ~/.local/share/applications/)
-├── AppName-1.0.0.manifest      # JSON manifest tracking all files
-└── ...
+├── Foo-1.0/                 # extracted AppImage (contains AppRun)
+│   └── Foo-1.0.desktop      # rewritten launcher
+└── Foo-1.0.manifest         # JSON list of everything created
 
 ~/.local/share/applications/
-├── AppName-1.0.0.desktop       # Symlink to above
+└── Foo-1.0.desktop          # symlink to the launcher above
 
 ~/Applications/
-├── AppName.desktop             # Symlink to above (or AppName - 1.0.0.desktop if name exists)
+├── Foo                      # symlink to the launcher (no .desktop extension)
+└── Pool/                    # only if you chose "Move to Applications/Pool"
 ```
 
-## Manifest Format
+If `Foo` already exists in `~/Applications`, the new link is called `Foo - 1.0`. When you keep an old version while installing a newer one, the old link becomes `Foo v1.0`.
 
-Each installation creates a JSON manifest at `~/.local/share/appimages/NAME-VERSION.manifest`:
+The version comes from `X-AppImage-Version` in the `.desktop` file, otherwise from the file name (for example `-1.2.3-`), otherwise from the file's modification date.
 
-```json
-{
-  "name": "AppName",
-  "version": "1.0.0",
-  "desktop_name": "AppName-1.0.0.desktop",
-  "entries": [
-    {"path": "/home/user/.local/share/appimages/AppName-1.0.0", "type": "directory", "size": 123456},
-    {"path": "/home/user/.local/share/appimages/AppName-1.0.0.desktop", "type": "file", "size": 1024},
-    {"path": "/home/user/.local/share/appimages/AppName-1.0.0.manifest", "type": "file", "size": 512},
-    {"path": "/home/user/.local/share/applications/AppName-1.0.0.desktop", "type": "symlink", "size": 0},
-    {"path": "/home/user/Applications/AppName.desktop", "type": "symlink", "size": 0}
-  ]
-}
-```
+More: [doc/architecture.md](doc/architecture.md), [doc/troubleshooting.md](doc/troubleshooting.md).
 
 ## Development
 
-### Running Tests
-
 ```bash
-make test
+make test     # pytest
+make lint     # ruff check
+make format   # ruff format
 ```
 
-### Linting
-
-```bash
-make lint
-```
-
-### Formatting
-
-```bash
-make format
-```
-
-## Troubleshooting
-
-### Daemon not starting
-
-Check the systemd service status:
-
-```bash
-systemctl --user status app-dir-launcher.service
-journalctl --user -u app-dir-launcher.service -f
-```
-
-### AppImage not installing
-
-1. Check if the file matches ignore patterns in `~/.config/applications-directory-launcher/ignore`
-2. Ensure the file has `.AppImage` extension
-3. Check logs: `journalctl --user -u app-dir-launcher.service -f`
-
-### Desktop entry not appearing
-
-Run `desktop-file-validate` on the generated `.desktop` file:
-
-```bash
-desktop-file-validate ~/.local/share/applications/AppName-1.0.0.desktop
-```
-
-### Manual cleanup
-
-If something goes wrong, you can manually remove an installation:
-
-```bash
-rm -rf ~/.local/share/appimages/AppName-1.0.0*
-rm ~/.local/share/applications/AppName-1.0.0.desktop
-rm ~/Applications/AppName.desktop
-```
+Tests use temporary home directories and never touch your real `$HOME`.
 
 ## License
 
-GPLv3+ — see [LICENSE](LICENSE) for details.
+GPLv3+ — see [LICENSE](LICENSE).

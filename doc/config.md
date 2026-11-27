@@ -1,134 +1,81 @@
 # Configuration
 
-## Config File
+All paths are relative to `$HOME`. The launcher does not read the `XDG_*` environment variables.
 
-Location: `~/.config/applications-directory-launcher/config.toml`
+## Files
 
-All options are optional. Defaults shown below.
+| Path | Purpose |
+| --- | --- |
+| `~/.config/applications-directory-launcher/config.toml` | settings (optional) |
+| `~/.config/applications-directory-launcher/ignore` | ignore patterns (optional) |
+| `~/.config/applications-directory-launcher/lock.json` | temporary update locks, expire after 15 minutes; written by the wizard, safe to delete |
+| `~/.config/applications-directory-launcher/appimage-launch-prefs.json` | answers saved by `appimage-launch` ("Run, don't ask again") |
+| `~/.local/state/applications-directory-launcher/seen.json` | AppImages already offered; a changed file is offered again; delete the file to be asked again |
+
+## config.toml
+
+Every key is optional. Defaults:
 
 ```toml
 # Directory to watch for AppImage files
-# Default: ~/Applications
 watch_dir = "~/Applications"
 
-# Directory where AppImages are extracted
-# Default: ~/.local/share/appimages
+# Directory where applications are installed
 install_dir = "~/.local/share/appimages"
 
-# Directory for .desktop files (system application menu)
-# Default: ~/.local/share/applications
+# Directory for the .desktop links (application menu)
 desktop_dir = "~/.local/share/applications"
 
-# Polling interval in seconds when inotify is unavailable
-# Default: 30
+# Polling interval in seconds, used only when inotify is unavailable
 poll_interval = 30
 
-# Debounce time in seconds for file size stability
-# Default: 2
+# Seconds a file's size must stay unchanged before it is processed
 debounce_seconds = 2
 ```
 
-### Example
+`~` is expanded. Example:
 
 ```toml
 watch_dir = "~/MyApps"
-install_dir = "~/MyAppImages"
 poll_interval = 60
 debounce_seconds = 5
 ```
 
-## Ignore File
+Restart the service after changing the file: `systemctl --user restart app-dir-launcher.service`.
 
-Location: `~/.config/applications-directory-launcher/ignore`
+Uninstall only removes paths inside `watch_dir`, `install_dir` and `desktop_dir`, so keep these three directories separate from other data.
 
-One glob pattern per line. Lines starting with `#` are comments. Empty lines are ignored.
+## ignore
 
-Patterns are matched against the filename only (not full path) using `fnmatch` (shell-style glob).
+One glob pattern per line. Lines starting with `#` are comments; empty lines are skipped. Patterns are matched against the file **name** only, with shell-style `fnmatch` rules (`*`, `?`, `[seq]`, `[!seq]`). Matching is case-sensitive.
 
-### Syntax
-
-- `*` — matches any characters except `/`
-- `?` — matches any single character except `/`
-- `[seq]` — matches any character in seq
-- `[!seq]` — matches any character not in seq
-
-### Example
-
-```ignore
-# Ignore test files
+```
+# Ignore test builds
 *test*.AppImage
-*Test*.AppImage
-
-# Ignore specific app
+# Ignore one app
 MyApp-*.AppImage
-
-# Ignore beta versions
-*beta*.AppImage
-*Beta*.AppImage
-
-# Ignore specific file
 OldApp-1.0.0.AppImage
 ```
 
-## Environment Variables
+## systemd service
 
-- `HOME` — Used to expand `~` in paths. Can be overridden for testing.
+`app-dir-launcher --install-service` (run by `make install`) writes the unit to `~/.config/systemd/user/app-dir-launcher.service`. The unit text comes from the package (`app_dir_launcher/data/app-dir-launcher.service`).
 
-## XDG Compliance
-
-All paths follow XDG Base Directory Specification:
-- Config: `$XDG_CONFIG_HOME/applications-directory-launcher/` (default `~/.config/applications-directory-launcher/`)
-- Data: `$XDG_DATA_HOME/appimages/` (default `~/.local/share/appimages/`)
-- Applications: `$XDG_DATA_HOME/applications/` (default `~/.local/share/applications/`)
-- State: `$XDG_STATE_HOME/applications-directory-launcher/` (default `~/.local/state/applications-directory-launcher/`)
-
-## Systemd Service Configuration
-
-The systemd user service is installed to `~/.config/systemd/user/app-dir-launcher.service`.
-
-To customize the service, copy it and modify:
+To customize it, edit the installed copy and reload:
 
 ```bash
-cp systemd/app-dir-launcher.service ~/.config/systemd/user/
-# Edit the file
-systemctl --user daemon-reload
+systemctl --user edit --full app-dir-launcher.service
 systemctl --user restart app-dir-launcher.service
 ```
 
-### Service Options
+Re-running `--install-service` overwrites your changes. Key settings: `ExecStart=%h/.local/bin/app-dir-launcher`, `Restart=on-failure`, `RestartSec=5`, `NoNewPrivileges=true`, started by `graphical-session.target`.
 
-Key settings in the service file:
+## Test mode
 
-- `ExecStart` — Path to the launcher executable
-- `Restart=on-failure` — Auto-restart on crash
-- `RestartSec=5` — Wait 5s before restart
-- `Environment=PYTHONUNBUFFERED=1` — Unbuffered Python output for logging
-- Security hardening:
-  - `NoNewPrivileges=true`
-  - `PrivateTmp=true`
-  - `ProtectSystem=strict`
-  - `ProtectHome=read-only`
-  - `ReadWritePaths` — Only necessary directories
-
-## Testing Configuration
-
-For testing, use `--test-mode` flag which sets `HOME` to `test/home` directory:
+`--test-mode` (or `APP_DIR_LAUNCHER_TEST_MODE=1`) forces `$HOME` to `<project>/test/home` and uses a separate single-instance lock, so it can run next to the real service:
 
 ```bash
-HOME=/path/to/test/home python -m app_dir_launcher --test-mode
+make run
 ```
 
-The test home directory should have:
-```
-test/home/
-├── Applications/
-├── .local/
-│   └── share/
-│       ├── applications/
-│       └── appimages/
-├── .config/
-│   └── applications-directory-launcher/
-└── .local/
-    └── state/
-        └── applications-directory-launcher/
-```
+Manual runs with a different throwaway home (for example `/tmp/h`) must start the module **without** `--test-mode` and with `HOME=/tmp/h` set. Never run the daemon or the wizards against your real home while testing.

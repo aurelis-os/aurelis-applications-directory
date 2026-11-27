@@ -2,128 +2,126 @@
 
 ## Overview
 
-App Dir Launcher is a Python daemon that monitors a directory (`~/Applications` by default) for AppImage files and automatically installs them into the system application menu.
+App Dir Launcher is a Python daemon that watches `~/Applications` (configurable). When an AppImage appears it starts a PyQt6 install wizard in a separate process; when the link of an installed app is deleted it starts an uninstall wizard. All file operations live in `operations.py`.
 
-## Component Diagram
+## Modules
+
+| Module | Role |
+| --- | --- |
+| `daemon.py` | main loop, single-instance lock, signal handling, spawns the wizards, one wizard at a time |
+| `watcher.py` | inotify watcher (package `inotify`) with polling fallback; debounce by file-size stability |
+| `operations.py` | **all** install and uninstall logic (`InstallOperations`, `UninstallOperations`) |
+| `installer.py`, `uninstaller.py` | thin async wrappers around `operations.py` that add notifications |
+| `wizard.py` | Qt UI: install wizard, uninstall wizard, shared widgets |
+| `appimage_launch.py` | the `appimage-launch` entry point (double-click: Install or Run) |
+| `extract.py` | extraction, with `unsquashfs` when possible, without running the AppImage |
+| `desktop.py` | `.desktop` parsing and rewriting (`configparser`, `strict=False`, UTF-8) |
+| `config.py` | loads `config.toml` and the ignore file |
+| `update_lock.py` | temporary locks (`lock.json`) so an update is not mistaken for an uninstall |
+| `seen.py` | `seen.json`, the AppImages already offered |
+| `single_instance.py` | single-instance lock |
+| `notifier.py`, `utils.py` | notifications and shared helpers |
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│                        Daemon (daemon.py)                      │
-│  ┌─────────────┐  ┌──────────────┐  ┌────────────────┐         │
-│  │  FileWatcher│  │ Installer    │  │ Uninstaller    │         │
-│  │ (watcher.py)│  │(installer.py)│  │(uninstaller.py)│         │
-│  └──────┬──────┘  └──────┬───────┘  └──────┬─────────┘         │
-│         │                │                │                    │
-│         ▼                ▼                ▼                    │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │                    Config (config.py)                   │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│         │                │                │                    │
-│         ▼                ▼                ▼                    │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐             │
-│  │   Desktop   │  │  Notifier   │  │   Utils     │             │
-│  │ (desktop.py)│  │(notifier.py)│  │ (utils.py)  │             │
-│  └─────────────┘  └─────────────┘  └─────────────┘             │
-└────────────────────────────────────────────────────────────────┘
+        ┌───────────────────────── daemon.py ──────────────────────────┐
+        │  watcher.py ──events──► serialized handler (one wizard)      │
+        └──────────────┬───────────────────────────┬───────────────────┘
+                       │ spawns                    │ spawns
+                       ▼                           ▼
+        python -m app_dir_launcher        python -m app_dir_launcher
+          --wizard-install <file>           --wizard-uninstall <desktop>
+                       │                           │
+                       └────────► wizard.py ◄──────┘
+                                      │
+                                      ▼
+                    operations.py (InstallOperations / UninstallOperations)
+                       │            │             │
+                  extract.py    desktop.py      utils.py
 ```
 
-## Data Flow
+## Single-instance lock
 
-### Installation Flow
+`single_instance.py` binds an abstract Unix socket (`\0app-dir-launcher-lock`; test mode uses a different name). The abstract namespace has no file on disk, and the kernel frees the name when the process exits, even after a crash. A second daemon fails to bind and exits with an error.
 
-1. **File Watcher** detects new `.AppImage` file in `~/Applications`
-2. **Debounce** waits for file size stability (2s default)
-3. **Installer** extracts AppImage to temp directory using `--appimage-extract`
-4. **Desktop Parser** finds and parses `.desktop` file from extracted contents
-5. **Name/Version** extracted from desktop file (version falls back to file mtime)
-6. **Extracted contents** moved to `~/.local/share/appimages/NAME-VERSION/`
-7. **Desktop file** renamed to `NAME-VERSION.desktop`, `Exec` and `Icon` updated to absolute paths
-8. **Symlinks** created:
-   - `~/.local/share/applications/NAME-VERSION.desktop` → extracted desktop
-   - `~/Applications/NAME.desktop` → extracted desktop (or `NAME - VERSION.desktop` if conflict)
-9. **Original AppImage** removed from `~/Applications`
-10. **Manifest** written as JSON tracking all created files
-11. **Notification** sent via `notify-send` with launch action
+## Event handling
 
-### Uninstallation Flow
+- The watcher is started before the startup scan, so a file arriving during the scan is not missed.
+- Events are handled one at a time (`_wizard_lock`), and the same path is never handled twice at once.
+- Install: a new AppImage that is not in `seen.json` → install wizard. The file is marked as seen once the wizard has run (installed, cancelled or failed), so it is not offered again after a restart.
+- Uninstall: a deleted entry in the watch directory is looked up **by link path** in the manifests (`find_manifest_by_link_name`). Entries that no manifest owns are ignored. Links locked in `lock.json` (during an update) are skipped.
+- Wizard exit codes: `0` done, `1` cancelled, `2` error (notification). On cancel of an uninstall the daemon recreates the exact link the user removed.
+- If no `DISPLAY`/`WAYLAND_DISPLAY` is available, the daemon logs a clear error and does not mark the file as handled.
+- If the watcher stops unexpectedly, the daemon exits with status 1 so systemd restarts it.
 
-1. **File Watcher** detects removed `.desktop` file from `~/Applications`
-2. **Uninstaller** parses desktop file to get `Name`
-3. **Manifest** located in `~/.local/share/appimages/` matching name
-4. **All entries** from manifest removed (directories, files, symlinks)
-5. **Desktop symlinks** removed from `~/.local/share/applications/` and `~/Applications/`
-6. **Notification** sent via `notify-send`
+## Install steps
 
-## Key Classes
+`InstallOperations.install()` does, in this order:
 
-### Daemon (`daemon.py`)
-- Main entry point, single-instance lock via abstract Unix socket
-- Signal handling (SIGTERM, SIGINT) for clean shutdown
-- Coordinates watcher, installer, uninstaller
+1. Check free disk space (3× the AppImage size) in the install directory.
+2. Extract to a temporary directory inside the install directory (`extract-*`; leftovers are cleaned at daemon start). `extract.py` uses `unsquashfs` with the squashfs offset read from the ELF header when `unsquashfs` is installed. Only if that is impossible does it run `<appimage> --appimage-extract`, and only the install step is allowed to do that (the wizard preview never executes the file).
+3. Handle the `AppDir` / `squashfs-root` symlink case, find the `.desktop` file (top level first), read `Name` and the version.
+4. Move the extracted tree to `~/.local/share/appimages/<n>-<VERSION>/`.
+5. Rename the `.desktop` to `<n>-<VERSION>.desktop` and rewrite it: `Exec` (the program is replaced by the absolute `AppRun`; arguments and `%U`-style field codes are kept), `Icon` (absolute path), remove `TryExec`.
+6. For an update, remove the old version (*Remove the old version*, only now, after the new one is in place) or rename its link to `<n> v<VERSION>` (*Keep the old version*).
+7. Create the symlink `~/.local/share/applications/<n>-<VERSION>.desktop` and the symlink `~/Applications/<n>` (no `.desktop` extension; `<n> - <VERSION>` if the name is taken).
+8. Write `<n>-<VERSION>.manifest`.
+9. Dispose of the original AppImage: delete (default), move to `~/Applications/Pool`, or leave in place.
 
-### FileWatcher (`watcher.py`)
-- Primary: Linux inotify via `asyncio` + raw `os.read()` on fd
-- Fallback: Polling scan every 30s (configurable)
-- Debouncing: 2s size stability check before processing events
-- Ignore patterns from config
+`<n>` and `<VERSION>` are sanitized for use in file names. Any failure rolls back everything created so far (newest first, only inside the managed directories) and keeps the AppImage.
 
-### AppImageInstaller (`installer.py`)
-- Extracts AppImage using `--appimage-extract`
-- Handles `AppDir` → `squashfs-root` symlink case
-- Finds desktop file recursively
-- Updates `Exec` and `Icon` to absolute paths
-- Creates symlinks and manifest
+The version comes from `X-AppImage-Version`, else from the file name (for example `-1.2.3-`), else from the file's modification date.
 
-### AppImageUninstaller (`uninstaller.py`)
-- Reads manifest for complete cleanup
-- Falls back to manual cleanup if manifest missing
-- Removes all tracked files and symlinks
+## Uninstall steps
 
-### DesktopFile (`desktop.py`)
-- Uses `configparser` for robust parsing
-- Preserves formatting with `space_around_delimiters=False`
-- Validates with `desktop-file-validate` if available
+1. The user deletes `~/Applications/<n>`; the daemon finds the manifest by that path and opens the wizard.
+2. `UninstallOperations` removes every path in the manifest, but only if it lies inside `~/Applications`, `~/.local/share/appimages` or `~/.local/share/applications`; anything else is refused and logged.
+3. Without a manifest, only paths computed exactly from `Name` + `X-AppImage-Version` are removed (never by glob); with several installed versions of the same name and no way to tell them apart, nothing is guessed.
 
-### Config (`config.py`)
-- TOML config at `~/.config/applications-directory-launcher/config.toml`
-- Ignore patterns at `~/.config/applications-directory-launcher/ignore` (glob, `#` comments)
-- XDG-compliant paths
+## Manifest format
 
-## Single-Instance Lock
-
-Single-instance enforcement via abstract Unix socket. The socket name is derived from the config directory path.
-
-## Manifest Format
-
-JSON file at `~/.local/share/appimages/NAME-VERSION.manifest`:
+`~/.local/share/appimages/<n>-<VERSION>.manifest`:
 
 ```json
 {
+  "id": "AppName-1.0.0",
   "name": "AppName",
   "version": "1.0.0",
   "desktop_name": "AppName-1.0.0.desktop",
+  "watch_link": "/home/user/Applications/AppName",
   "entries": [
     {"path": "/home/user/.local/share/appimages/AppName-1.0.0", "type": "directory", "size": 123456},
-    {"path": "/home/user/.local/share/appimages/AppName-1.0.0.desktop", "type": "file", "size": 1024},
+    {"path": "/home/user/.local/share/appimages/AppName-1.0.0/AppName-1.0.0.desktop", "type": "file", "size": 1024},
     {"path": "/home/user/.local/share/appimages/AppName-1.0.0.manifest", "type": "file", "size": 512},
     {"path": "/home/user/.local/share/applications/AppName-1.0.0.desktop", "type": "symlink", "size": 0},
-    {"path": "/home/user/Applications/AppName.desktop", "type": "symlink", "size": 0}
+    {"path": "/home/user/Applications/AppName", "type": "symlink", "size": 0}
   ]
 }
 ```
 
-## Systemd Integration
+Manifests written by older versions have no `id`; it is derived from `desktop_name`.
 
-User service at `~/.config/systemd/user/app-dir-launcher.service`:
-- Starts on graphical session
-- Restarts on failure
-- Security hardening: `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`
-- Read/write paths limited to necessary directories
+## Files outside the install directories
 
-## Error Handling
+| Path | Content |
+| --- | --- |
+| `~/.config/applications-directory-launcher/config.toml`, `ignore` | configuration |
+| `~/.config/applications-directory-launcher/lock.json` | update locks (expire after 15 minutes) |
+| `~/.config/applications-directory-launcher/appimage-launch-prefs.json` | `appimage-launch` answers |
+| `~/.local/state/applications-directory-launcher/seen.json` | AppImages already offered |
 
-- Extract to a temp dir inside the install dir, move to `~/.local/share/appimages/<NAME>-<VERSION>/`, rename the `.desktop` to `<NAME>-<VERSION>.desktop`, rewrite `Exec` (program replaced by the absolute `AppRun`, arguments and `%U`-style field codes kept), `Icon` (absolute path), remove `TryExec`, create a symlink in `~/.local/share/applications/<NAME>-<VERSION>.desktop` and a symlink in `~/Applications/<NAME>` (no `.desktop` extension; `<NAME> - <VERSION>` if the name is taken), write `<NAME>-<VERSION>.manifest`, then dispose of the original AppImage: delete (default), move to `~/Applications/Pool`, or leave in place. Any failure rolls everything created back and keeps the AppImage.
-- Disk space check before extraction
-- Graceful fallback for missing `notify-send` and `desktop-file-validate`
-- Debouncing prevents race conditions on file creation/deletion
-- Single-instance lock released on crash
+## systemd
+
+`app-dir-launcher --install-service` copies the unit shipped inside the package (`app_dir_launcher/data/app-dir-launcher.service`) to `~/.config/systemd/user/`, reloads systemd and runs `enable --now`. The unit:
+
+- starts with the graphical session (`WantedBy=graphical-session.target`),
+- runs `~/.local/bin/app-dir-launcher`, `Restart=on-failure`, `RestartSec=5`,
+- sets `NoNewPrivileges=true`. Stronger sandbox options (`ProtectSystem`, `PrivateTmp`) are deliberately not used because they break the GUI wizard.
+
+The service needs `DISPLAY` or `WAYLAND_DISPLAY` to show wizards; see [troubleshooting](troubleshooting.md).
+
+## Error handling summary
+
+- Failed install → full rollback, the AppImage is kept, a notification is sent.
+- Missing `notify-send` or `desktop-file-validate` → logged and skipped.
+- A failing event handler is logged and does not stop the watcher.
+- A watcher failure ends the daemon with a non-zero exit code.

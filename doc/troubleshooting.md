@@ -1,241 +1,115 @@
 # Troubleshooting
 
-## Daemon Not Starting
+## The wizard does not appear
 
-### Check Service Status
+The service needs `DISPLAY` or `WAYLAND_DISPLAY`. The log then says: `No DISPLAY or WAYLAND_DISPLAY in the service environment`. Fix:
+
+```bash
+systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY
+systemctl --user restart app-dir-launcher.service
+```
+
+The file is not marked as handled in this case, so it is offered again once the display is available.
+
+## The daemon does not start
 
 ```bash
 systemctl --user status app-dir-launcher.service
-```
-
-### View Logs
-
-```bash
 journalctl --user -u app-dir-launcher.service -f
 ```
 
-### Common Issues
+- **Service not enabled:** `app-dir-launcher --install-service`, or `systemctl --user enable --now app-dir-launcher.service`.
+- **Command not found:** the unit runs `~/.local/bin/app-dir-launcher`; run `make install` again.
+- **Python:** 3.11 or newer is required.
+- **Another instance is already running:** the daemon holds an abstract Unix socket (no file on disk). Stop the other instance (`systemctl --user stop app-dir-launcher.service`, or a `make run` process). A crashed instance releases it automatically.
+- **Exits with "File watcher stopped unexpectedly":** systemd restarts it after 5 seconds; check the journal for the cause.
+- The service starts with the graphical session (`graphical-session.target`), not at boot.
 
-1. **Service not enabled**
-   ```bash
-   systemctl --user enable --now app-dir-launcher.service
-   ```
+## An AppImage is not offered
 
-2. **Python not found or wrong version**
-   - Requires Python 3.11+
-   - Check with `python --version`
+1. Check the ignore patterns: `cat ~/.config/applications-directory-launcher/ignore`.
+2. It was already offered. Offered files are listed in `~/.local/state/applications-directory-launcher/seen.json`; a changed file is offered again. Delete the file to be asked again.
+3. The file must have the `.AppImage` extension (any letter case) or be an ELF file with the AppImage marker.
+4. Wait for the copy or download to finish; the file must keep the same size for `debounce_seconds`.
+5. Watch the log: `journalctl --user -u app-dir-launcher.service -f`.
 
-3. **Another instance running**
-   - The daemon uses an abstract Unix socket for single-instance enforcement
-   - Only one instance can run at a time
+## Install fails
 
-## AppImage Not Installing
+The wizard shows the failure, a notification is sent, and everything the install created is rolled back; the AppImage is kept. Typical log lines:
 
-### Check Ignore Patterns
+- `Insufficient disk space for extraction` — the install directory needs 3× the AppImage size free: `df -h ~/.local/share/appimages`.
+- `No .desktop file found` — the AppImage has no launcher.
+- `Extraction failed` — the file is damaged, or it could not be run for extraction (see below).
 
-```bash
-cat ~/.config/applications-directory-launcher/ignore
-```
+### Extraction and `unsquashfs`
 
-Patterns matching the filename will cause the file to be ignored.
-
-### Verify File Extension
-
-Only files ending in `.AppImage` (case-sensitive) are processed.
-
-### Check Disk Space
+If `unsquashfs` (package `squashfs-tools`) is installed, AppImages are inspected and extracted without being run. Without it, the preview in the wizard is limited ("install squashfs-tools to preview"), and the file is executed (`--appimage-extract`) only after you click Install; it is made executable at that point. AppImages that need FUSE to run may then fail; install FUSE with your distribution's package manager and log in again. Try it by hand in a throwaway directory:
 
 ```bash
-df -h ~/.local/share/appimages
+cd "$(mktemp -d)" && ~/Applications/YourApp.AppImage --appimage-extract
 ```
 
-The daemon checks for 3x the AppImage size before extraction.
-
-### Check Logs for Errors
+### Permission denied
 
 ```bash
-journalctl --user -u app-dir-launcher.service -f | grep -i error
+ls -ld ~/.local/share/appimages ~/.local/share/applications ~/Applications
 ```
 
-Common errors:
-- `No .desktop file found` — AppImage missing desktop file
-- `Extraction failed` — AppImage corrupted or not executable
-- `Insufficient disk space` — Free up space
-
-### Make AppImage Executable
-
-```bash
-chmod +x ~/Applications/YourApp.AppImage
-```
-
-## Desktop Entry Not Appearing
-
-### Validate Desktop File
-
-```bash
-desktop-file-validate ~/.local/share/applications/YourApp-1.0.0.desktop
-```
-
-If validation fails, the daemon logs a warning but continues.
-
-### Check Desktop File Content
+## Desktop entry not appearing
 
 ```bash
 cat ~/.local/share/applications/YourApp-1.0.0.desktop
-```
-
-Verify:
-- `Exec=` points to absolute path of AppRun
-- `Icon=` points to absolute path of icon
-- `Type=Application`
-- `Name=` is set
-
-### Update Desktop Database
-
-```bash
+desktop-file-validate ~/.local/share/applications/YourApp-1.0.0.desktop
 update-desktop-database ~/.local/share/applications
 ```
 
-## Notifications Not Showing
+`Exec` must point to the absolute `AppRun` (arguments are kept), `Icon` must be an absolute path, and `TryExec` is removed. A validation failure is only logged as a warning.
 
-### Check notify-send
+## Uninstall problems
 
-```bash
-which notify-send
-notify-send "Test" "Notification works"
-```
+- **Nothing happens when I delete a link:** only links created by an install (listed in a manifest) trigger the wizard. Deleting other files in `~/Applications` is ignored.
+- **I cancelled and the link came back:** that is intended.
+- **Two versions installed:** delete the link of the version you want to remove (`<n> v<VERSION>` for the older one); the other version stays.
+- **Uninstall skipped during an update:** links locked in `lock.json` are ignored for up to 15 minutes; delete `~/.config/applications-directory-launcher/lock.json` if a crashed wizard left one behind.
+- **No manifest:** only paths computed from `Name` and `X-AppImage-Version` are removed, never by pattern.
 
-If `notify-send` is not installed:
-- Install `libnotify-bin` (Debian/Ubuntu)
-- Install `libnotify` (Arch/Fedora)
-- The daemon falls back to logging if not available
+## Manual cleanup
 
-### Check Notification Daemon
-
-Ensure a notification daemon is running:
-- `dunst`, `mako`, `notification-daemon`, etc.
-
-## Manual Cleanup
-
-If something goes wrong, manually remove an installation:
+Prefer the uninstall wizard. If you must clean up by hand, remove exactly the paths listed in the manifest `~/.local/share/appimages/<n>-<VERSION>.manifest` (name, version and link names are in the file):
 
 ```bash
-# Remove extracted AppImage
-rm -rf ~/.local/share/appimages/AppName-1.0.0
-
-# Remove manifest
+rm -r ~/.local/share/appimages/AppName-1.0.0
 rm ~/.local/share/appimages/AppName-1.0.0.manifest
-
-# Remove desktop symlinks
 rm ~/.local/share/applications/AppName-1.0.0.desktop
-rm ~/Applications/AppName.desktop
-# or if version in name:
-rm ~/Applications/AppName\ -\ 1.0.0.desktop
+rm ~/Applications/AppName          # or "AppName - 1.0.0" / "AppName v1.0.0"
 ```
 
-## Debug Mode
+## Notifications
 
-Run daemon in foreground with debug logging:
+`notify-send` is optional (`libnotify-bin` on Debian/Ubuntu, `libnotify` on Arch/Fedora). Without it the messages go to the log only. A notification daemon (`dunst`, `mako`, your desktop's own) must be running to display them.
+
+## Inotify
+
+The daemon watches with inotify and falls back to polling every `poll_interval` seconds if inotify is unavailable; the log then contains `inotify unavailable, falling back to polling`. If the kernel limit of watches or instances is too low, raise `fs.inotify.max_user_watches` and `fs.inotify.max_user_instances` as the system administrator (for example in `/etc/sysctl.d/`).
+
+## Debugging
+
+Run the daemon in the foreground with debug logging, in test mode with the project's `test/home` as `$HOME`:
 
 ```bash
-HOME=/path/to/test/home python -m app_dir_launcher --test-mode
+make run
 ```
 
-Or set log level:
+For a different throwaway home, start the module without `--test-mode`:
 
 ```bash
-LOG_LEVEL=DEBUG python -m app_dir_launcher
+HOME=/tmp/h python -m app_dir_launcher
 ```
 
-## Inotify Issues
+## Logs
 
-### Inotify Not Available
+Logs go to stdout, which systemd collects: `journalctl --user -u app-dir-launcher.service`. There is no log file.
 
-The daemon falls back to polling (30s interval by default). Check logs for:
-```
-inotify unavailable, falling back to polling
-```
+## Reporting a problem
 
-### Increase Inotify Limits
-
-If watching many files, increase kernel limits (requires root):
-
-```bash
-# Temporary
-sysctl fs.inotify.max_user_watches=524288
-sysctl fs.inotify.max_user_instances=512
-
-# Permanent (run as root)
-echo "fs.inotify.max_user_watches=524288" > /etc/sysctl.d/99-inotify.conf
-echo "fs.inotify.max_user_instances=512" >> /etc/sysctl.d/99-inotify.conf
-sysctl --system
-```
-
-## AppImage Extraction Issues
-
-### AppImage Not Extracting
-
-Some AppImages don't support `--appimage-extract`. Try manually:
-
-```bash
-cd /tmp
-~/Applications/YourApp.AppImage --appimage-extract
-```
-
-### FUSE Issues
-
-AppImages use FUSE. Ensure FUSE is installed and user is in `fuse` group (requires root):
-
-```bash
-# Debian/Ubuntu
-apt install fuse
-usermod -a -G fuse $USER
-
-# Arch
-pacman -S fuse2
-```
-
-Then log out and back in.
-
-### Permission Denied on Extraction
-
-Ensure the install directory is writable:
-
-```bash
-ls -ld ~/.local/share/appimages
-```
-
-## Symlink Loop Detection
-
-The installer handles `AppDir` → `squashfs-root` symlinks automatically. If you encounter issues:
-
-```bash
-# Check for symlinks in extracted directory
-ls -la ~/.local/share/appimages/AppName-1.0.0/
-```
-
-## Systemd Service Not Starting on Login
-
-### Enable Lingering
-
-For user services to start at boot (not just login):
-
-```bash
-loginctl enable-linger $USER
-```
-
-### Check Graphical Session Target
-
-The service requires `graphical-session.target`. Ensure you're logging into a graphical session.
-
-## Logs Location
-
-- Systemd journal: `journalctl --user -u app-dir-launcher.service`
-- No separate log file by default (logs to stdout/journal)
-
-## Getting Help
-
-1. Check existing issues on GitHub
-2. Run with `--test-mode` and debug logging
-3. Include relevant logs when reporting issues
-4. Specify: distribution, Python version, AppImage being installed
+Include the distribution, the Python version, whether `unsquashfs` is installed, the AppImage name and the relevant journal lines.
