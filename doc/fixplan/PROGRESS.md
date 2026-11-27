@@ -13,7 +13,8 @@
   done: 22d25bf — 37 passed
 
 ## Phase 1 — data safety
-- [ ] 1.1 move sanitize helpers to utils
+- [x] 1.1 move sanitize helpers to utils
+  done: e190347 — 39 passed
 - [ ] 1.2 is_within path guard + manifest removal guard
 - [ ] 1.3 safe manual uninstall
 
