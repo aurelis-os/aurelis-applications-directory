@@ -71,3 +71,28 @@ async def test_created_event_not_repeated_for_seen_file(config: Config):
     await daemon._handle_event(f, 'created')
 
     assert daemon._spawn_install_wizard.await_count == 1
+
+
+async def test_events_are_serialized(config: Config):
+    import asyncio
+
+    daemon = Daemon(config, test_mode=True)
+    running = 0
+    max_running = 0
+
+    async def fake_wizard(path: Path):
+        nonlocal running, max_running
+        running += 1
+        max_running = max(max_running, running)
+        await asyncio.sleep(0.05)
+        running -= 1
+
+    daemon._spawn_install_wizard = fake_wizard
+    files = []
+    for i in range(3):
+        f = config.watch_dir / f'app{i}.AppImage'
+        f.write_text(str(i))
+        files.append(f)
+
+    await asyncio.gather(*(daemon._handle_event(f, 'created') for f in files))
+    assert max_running == 1

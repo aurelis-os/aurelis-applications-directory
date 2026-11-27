@@ -27,6 +27,8 @@ class Daemon:
         self.uninstaller = AppImageUninstaller(config)
         self._lock = SingleInstanceLock(test_mode=test_mode)
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._wizard_lock = asyncio.Lock()
+        self._in_flight: set[Path] = set()
 
     async def start(self) -> None:
         if not self._lock.acquire():
@@ -66,6 +68,19 @@ class Daemon:
         self._lock.release()
 
     async def _handle_event(self, path: Path, event_type: str) -> None:
+        """Serialize events: one wizard at a time, and never the same path twice at once."""
+        key = path
+        if key in self._in_flight:
+            logger.debug('Already handling %s', path)
+            return
+        self._in_flight.add(key)
+        try:
+            async with self._wizard_lock:
+                await self._handle_event_unlocked(path, event_type)
+        finally:
+            self._in_flight.discard(key)
+
+    async def _handle_event_unlocked(self, path: Path, event_type: str) -> None:
         if event_type == 'created':
             if not path.exists():
                 return
