@@ -54,8 +54,10 @@ class Daemon:
             self._loop.add_signal_handler(sig, lambda: asyncio.create_task(self.stop()))
 
         self.running = True
+        watcher_task = asyncio.create_task(self.watcher.start(self._handle_event))
+        await asyncio.sleep(0)  # let the watcher register its inotify watch first
         await self.watcher.scan_once(self._handle_event)
-        await self.watcher.start(self._handle_event)
+        await watcher_task
         if self.running:
             logger.error('File watcher stopped unexpectedly')
             sys.exit(1)

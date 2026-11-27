@@ -117,10 +117,6 @@ class FileWatcher:
         logger.info('File watcher stopped')
 
     async def scan_once(self, callback: EventCallback) -> None:
-        self._stop_debounce.set()
-        if self._debounce_thread and self._debounce_thread.is_alive():
-            self._debounce_thread.join(timeout=5)
-
         self._callback = callback
         self._loop = asyncio.get_running_loop()
         await self._scan_directory_sync()
@@ -137,7 +133,10 @@ class FileWatcher:
                 with self._lock:
                     self._pending_files.pop(path, None)
             elif event_type == 'created':
-                if wait_for_stable_size(path, interval=0.5, stable_duration=self.debounce_seconds):
+                stable = await asyncio.get_running_loop().run_in_executor(
+                    None, wait_for_stable_size, path, 0.5, self.debounce_seconds
+                )
+                if stable:
                     ready.append((path, 'created'))
                     with self._lock:
                         self._pending_files.pop(path, None)

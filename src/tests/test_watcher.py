@@ -187,3 +187,24 @@ async def test_dispatch_logs_handler_errors(watch_dir: Path, caplog):
     watcher._dispatch(watch_dir / 'x', 'created')
     await asyncio.sleep(0.2)
     assert 'handler exploded' in caplog.text
+
+
+async def test_process_pending_does_not_block_loop(watch_dir: Path):
+    ticks = 0
+
+    async def ticker():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.05)
+            ticks += 1
+
+    async def callback(path: Path, event_type: str):
+        pass
+
+    f = watch_dir / 'a.AppImage'
+    f.write_text('x')
+    watcher = FileWatcher(watch_dir, 30, 0.6, lambda p: False)
+    task = asyncio.create_task(ticker())
+    await watcher.scan_once(callback)
+    task.cancel()
+    assert ticks >= 3  # the loop kept running during the 0.6s stability wait
