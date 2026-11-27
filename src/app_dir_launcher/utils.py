@@ -186,3 +186,13 @@ def get_free_space(path: Path) -> int:
 
 def check_disk_space(path: Path, required: int) -> bool:
     return get_free_space(path) >= required
+
+
+def sanitize_name(name: str) -> str:
+    """Make an application name safe to use as a file name."""
+    return ''.join(c if c.isalnum() or c in ' -_' else '_' for c in name).strip()
+
+
+def sanitize_version(version: str) -> str:
+    """Make a version string safe to use as a file name."""
+    return ''.join(c if c.isalnum() or c in '.-_' else '_' for c in version).strip()

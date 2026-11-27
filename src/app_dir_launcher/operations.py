@@ -17,6 +17,8 @@ from .utils import (
     get_file_mtime_iso,
     run_cmd,
     safe_rmtree,
+    sanitize_name,
+    sanitize_version,
     write_json,
 )
 
@@ -270,10 +272,10 @@ class InstallOperations:
             logger.info('Renamed watch dir link %s -> %s', old_path, new_path)
 
     def _sanitize_name(self, name: str) -> str:
-        return ''.join(c if c.isalnum() or c in ' -_' else '_' for c in name).strip()
+        return sanitize_name(name)
 
     def _sanitize_version(self, version: str) -> str:
-        return ''.join(c if c.isalnum() or c in '.-_' else '_' for c in version).strip()
+        return sanitize_version(version)
 
     def _find_icon(self, extract_dir: Path, icon_hint: str | None) -> Path | None:
         if icon_hint:

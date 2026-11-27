@@ -8,6 +8,8 @@ from app_dir_launcher.utils import (
     get_file_mtime_iso,
     read_json,
     safe_rmtree,
+    sanitize_name,
+    sanitize_version,
     write_json,
 )
 
@@ -71,3 +73,13 @@ def test_find_desktop_file(tmp_path: Path):
 def test_find_desktop_file_not_found(tmp_path: Path):
     result = find_desktop_file(tmp_path)
     assert result is None
+
+
+def test_sanitize_name():
+    assert sanitize_name('Foo (Beta).x') == 'Foo _Beta__x'
+    assert sanitize_name('  Foo  ') == 'Foo'
+
+
+def test_sanitize_version():
+    assert sanitize_version('1.2.3-rc1') == '1.2.3-rc1'
+    assert sanitize_version('1.2/3') == '1.2_3'
