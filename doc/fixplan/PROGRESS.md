@@ -1,0 +1,59 @@
+# PROGRESS (edited by the model after each task; reviewed by the human)
+
+## Baseline (task 0.1 fills this)
+- tests passing before any change: 37
+- tests failing before any change: none 
+
+## Phase 0 — setup
+- [x] 0.1 venv + baseline
+  done: baseline — 37 passed
+- [ ] 0.2 repo cleanup
+- [ ] 0.3 pyproject tidy
+
+## Phase 1 — data safety
+- [ ] 1.1 move sanitize helpers to utils
+- [ ] 1.2 is_within path guard + manifest removal guard
+- [ ] 1.3 safe manual uninstall
+
+## Phase 2 — detection & desktop files
+- [ ] 2.1 AppImage magic detection
+- [ ] 2.2 remove broken file_lock
+- [ ] 2.3 find_desktop_file prefers top level
+- [ ] 2.4 DesktopFile strict=False + utf-8
+- [ ] 2.5 keep Exec arguments, drop TryExec
+
+## Phase 3 — manifest identity & update flow
+- [ ] 3.1 manifest gets id + helpers
+- [ ] 3.2 find manifest by link / by desktop path
+- [ ] 3.3 daemon uses link lookup; cancel restores exact link
+- [ ] 3.4 update_lock gets expiry
+- [ ] 3.5 update flow: install first, remove old after
+- [ ] 3.6 wizard uses new lookups; remove duplicate finder
+
+## Phase 4 — install robustness
+- [ ] 4.1 rollback on failure
+- [ ] 4.2 no QThread.terminate; cancel disabled while working
+- [ ] 4.3 seen-store: no re-prompt after restart
+
+## Phase 5 — watcher & daemon
+- [ ] 5.1 watcher failure is not silent
+- [ ] 5.2 log callback exceptions
+- [ ] 5.3 serialize wizards + dedupe
+- [ ] 5.4 start watching before startup scan; no blocking sleep on loop
+- [ ] 5.5 (optional) inotify batching latency
+
+## Phase 6 — packaging
+- [ ] 6.1 service unit as package data + --install-service
+- [ ] 6.2 Makefile + install.sh + uninstall.sh
+- [ ] 6.3 display environment check
+
+## Phase 7 — security hardening
+- [ ] 7.1 prefs keyed by content
+- [ ] 7.2 mktemp removal
+- [ ] 7.3 extract without executing (extract.py)
+- [ ] 7.4 use extract.py everywhere; no chmod before confirmation
+
+## Phase 8 — docs & cleanup
+- [ ] 8.1 docs match code
+- [ ] 8.2 test gaps
+
