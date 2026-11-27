@@ -41,7 +41,9 @@ class Daemon:
             self.config.poll_interval,
             self.config.debounce_seconds,
             self.config.should_ignore,
-            is_app_symlink=lambda name: self.uninstaller._find_manifest(name) is not None,
+            is_app_symlink=lambda name: (
+                self.uninstaller.find_manifest_by_link_name(name) is not None
+            ),
         )
 
         self._loop = asyncio.get_running_loop()
@@ -66,25 +68,19 @@ class Daemon:
         elif event_type == 'deleted':
             from . import update_lock
 
-            name = path.stem if path.suffix == '.desktop' else path.name
             if update_lock.is_locked(path.name):
                 logger.info('Skipping uninstall for locked file: %s', path.name)
                 return
-            manifest = self.uninstaller._find_manifest(name)
-            if manifest:
-                logger.info('Detected removed app: %s', name)
-                desktop_name = manifest.get('desktop_name')
-                if desktop_name:
-                    final_name = desktop_name.replace('.desktop', '')
-                    desktop_path = self.config.install_dir / final_name / desktop_name
-                    if desktop_path.exists():
-                        await self._spawn_uninstall_wizard(desktop_path, path)
-                    else:
-                        logger.error('Desktop file not found: %s', desktop_path)
-                else:
-                    await self._spawn_uninstall_wizard(path, path)
-            elif path.suffix == '.desktop':
-                logger.warning('No manifest found for deleted desktop file: %s', name)
+            manifest = self.uninstaller.find_manifest_by_link_name(path.name)
+            if not manifest:
+                logger.debug('Removed entry is not a managed app link: %s', path.name)
+                return
+            logger.info('Detected removed app link: %s', path.name)
+            desktop_path = self.uninstaller.desktop_path_for(manifest)
+            if desktop_path.exists():
+                await self._spawn_uninstall_wizard(desktop_path, path)
+            else:
+                logger.error('Desktop file not found: %s', desktop_path)
 
     async def _spawn_install_wizard(self, appimage_path: Path) -> None:
         """Spawn the install wizard as a subprocess and handle exit codes."""
@@ -148,76 +144,15 @@ class Daemon:
         except Exception as e:
             logger.error('Failed to spawn uninstall wizard for %s: %s', desktop_path, e)
 
-    def _recreate_appimage_symlink(self, appimage_path: Path) -> None:
-        """Recreate the symlink in ~/Applications when install is cancelled."""
-        try:
-            import tempfile
-
-            from .desktop import DesktopFile
-            from .operations import InstallOperations
-            from .utils import find_desktop_file, run_cmd
-
-            ops = InstallOperations(self.config)
-
-            with tempfile.TemporaryDirectory(
-                dir=self.config.install_dir, prefix='info-extract-'
-            ) as tmpdir:
-                tmp_path = Path(tmpdir)
-                run_cmd([str(appimage_path), '--appimage-extract'], cwd=tmp_path, check=True)
-
-                extract_dir = tmp_path / 'squashfs-root'
-                appdir_link = extract_dir / 'AppDir'
-                if appdir_link.is_symlink() and appdir_link.resolve().name == 'squashfs-root':
-                    appdir_link.unlink()
-
-                desktop_file = find_desktop_file(extract_dir)
-                if not desktop_file:
-                    logger.warning(
-                        'No .desktop file found for symlink recreation: %s', appimage_path
-                    )
-                    return
-
-                desktop = DesktopFile.parse(desktop_file)
-                name = desktop.get_name() or appimage_path.stem
-                version = desktop.get_version() or ''
-
-                safe_name = ops._sanitize_name(name)
-                safe_version = ops._sanitize_version(version) if version else ''
-
-                if safe_version:
-                    symlink_name = f'{safe_name} - {safe_version}'
-                else:
-                    symlink_name = safe_name
-
-                apps_name_link = self.config.watch_dir / symlink_name
-                if apps_name_link.exists():
-                    apps_name_link = self.config.watch_dir / f'{safe_name} - {safe_version}'
-
-                apps_name_link.symlink_to(appimage_path)
-                logger.info('Recreated symlink: %s -> %s', apps_name_link, appimage_path)
-        except Exception as e:
-            logger.error('Failed to recreate symlink for %s: %s', appimage_path, e)
-
     def _recreate_uninstall_symlink(self, original_symlink: Path, desktop_path: Path) -> None:
-        """Recreate the symlink in ~/Applications when uninstall is cancelled."""
+        """Put back the exact link the user removed, when the uninstall was cancelled."""
         try:
-            from .desktop import DesktopFile
-
-            desktop = DesktopFile.parse(desktop_path)
-            name = desktop.get_name() or desktop_path.stem
-
-            safe_name = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in name).strip()
-
-            apps_name_link = self.config.watch_dir / safe_name
-            if apps_name_link.exists():
-                apps_name_link = (
-                    self.config.watch_dir / f'{safe_name} - {desktop.get_version() or ""}'
-                )
-
-            apps_name_link.symlink_to(desktop_path)
-            logger.info('Recreated uninstall symlink: %s -> %s', apps_name_link, desktop_path)
-        except Exception as e:
-            logger.error('Failed to recreate uninstall symlink for %s: %s', original_symlink, e)
+            if original_symlink.exists() or original_symlink.is_symlink():
+                return
+            original_symlink.symlink_to(desktop_path)
+            logger.info('Recreated link: %s -> %s', original_symlink, desktop_path)
+        except OSError as e:
+            logger.error('Failed to recreate link %s: %s', original_symlink, e)
 
     def run_once(self) -> None:
         self.config.ensure_dirs()
@@ -227,6 +162,8 @@ class Daemon:
             self.config.poll_interval,
             self.config.debounce_seconds,
             self.config.should_ignore,
-            is_app_symlink=lambda name: self.uninstaller._find_manifest(name) is not None,
+            is_app_symlink=lambda name: (
+                self.uninstaller.find_manifest_by_link_name(name) is not None
+            ),
         )
         asyncio.run(self.watcher.scan_once(self._handle_event))
