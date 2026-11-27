@@ -1,6 +1,8 @@
 """AppImage launch wizard — shown when opening an AppImage from Dolphin/KDE."""
 
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -22,7 +24,7 @@ from PyQt6.QtWidgets import (
 
 from .config import Config
 from .desktop import DesktopFile
-from .utils import find_desktop_file
+from .utils import atomic_write, find_desktop_file
 from .wizard import BaseWizard, InstallWizard, TwoPanel, _find_icon
 
 PREFS_PATH = Path(
@@ -43,8 +45,7 @@ def _load_prefs() -> dict[str, Any]:
 
 
 def _save_prefs(prefs: dict[str, Any]) -> None:
-    PREFS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PREFS_PATH.write_text(json.dumps(prefs, indent=2))
+    atomic_write(PREFS_PATH, json.dumps(prefs, indent=2))
 
 
 def _get_entry(prefs: dict, filename: str) -> dict | None:
@@ -57,6 +58,18 @@ def _set_run_entry(prefs: dict, filename: str, dont_ask: bool) -> None:
 
 def _remove_entry(prefs: dict, filename: str) -> None:
     prefs.pop(filename, None)
+
+
+def _file_key(path: Path) -> str:
+    """Identify an AppImage by name, size and the first/last MiB, not by name alone."""
+    size = path.stat().st_size
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        digest.update(f.read(1024 * 1024))
+        if size > 2 * 1024 * 1024:
+            f.seek(-1024 * 1024, os.SEEK_END)
+            digest.update(f.read(1024 * 1024))
+    return f'{path.name}:{size}:{digest.hexdigest()[:16]}'
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +132,7 @@ class LaunchWizard(BaseWizard):
     def __init__(self, appimage_path: Path, parent=None):
         super().__init__('AppImage Launcher')
         self.appimage_path = appimage_path
-        self.filename = appimage_path.name
+        self.filename = _file_key(appimage_path)
         self._prefs = _load_prefs()
         self._icon_tmp: Path | None = None
 
@@ -190,7 +203,6 @@ class LaunchWizard(BaseWizard):
         # Wire radio changes
         self._radio_install.toggled.connect(self._on_radio_changed)
         self._radio_run.toggled.connect(self._on_radio_changed)
-        self._chk_dont_ask.toggled.connect(self._on_dont_ask_changed)
 
         # Apply existing prefs
         entry = _get_entry(self._prefs, self.filename)
@@ -204,18 +216,9 @@ class LaunchWizard(BaseWizard):
             self._action_btn.setText('Proceed')
             self._chk_dont_ask.setEnabled(False)
             self._chk_dont_ask.setChecked(False)
-            _remove_entry(self._prefs, self.filename)
-            _save_prefs(self._prefs)
         else:
             self._action_btn.setText('Run')
             self._chk_dont_ask.setEnabled(True)
-            _set_run_entry(self._prefs, self.filename, self._chk_dont_ask.isChecked())
-            _save_prefs(self._prefs)
-
-    def _on_dont_ask_changed(self, checked: bool):
-        if self._radio_run.isChecked():
-            _set_run_entry(self._prefs, self.filename, checked)
-            _save_prefs(self._prefs)
 
     def _on_cancel(self):
         self._cleanup()
@@ -224,11 +227,18 @@ class LaunchWizard(BaseWizard):
     def _on_action(self):
         self._cleanup()
         if self._radio_install.isChecked():
+            _remove_entry(self._prefs, self.filename)
+            _save_prefs(self._prefs)
             config = Config.load()
             self._install_wizard = InstallWizard(self.appimage_path, config)
             self._install_wizard.show()
             self.hide()
         else:
+            _set_run_entry(self._prefs, self.filename, self._chk_dont_ask.isChecked())
+            _save_prefs(self._prefs)
+            mode = self.appimage_path.stat().st_mode
+            if not os.access(self.appimage_path, os.X_OK):
+                self.appimage_path.chmod(mode | 0o111)  # the user explicitly chose Run
             subprocess.Popen([str(self.appimage_path)])
             sys.exit(0)
 
@@ -252,11 +262,13 @@ def main():
         print(f'File not found: {appimage_path}', file=sys.stderr)
         sys.exit(1)
 
-    filename = appimage_path.name
+    filename = _file_key(appimage_path)
     prefs = _load_prefs()
     entry = _get_entry(prefs, filename)
 
     if entry and entry.get('action') == 'run' and entry.get('dont_ask'):
+        if not os.access(appimage_path, os.X_OK):
+            appimage_path.chmod(appimage_path.stat().st_mode | 0o111)
         subprocess.Popen([str(appimage_path)])
         sys.exit(0)
 
