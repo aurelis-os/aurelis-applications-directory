@@ -47,7 +47,8 @@
   done: 0d2c597 — 60 passed
 
 ## Phase 4 — install robustness
-- [ ] 4.1 rollback on failure
+- [x] 4.1 rollback on failure
+  done: c9f1254 — 61 passed
 - [ ] 4.2 no QThread.terminate; cancel disabled while working
 - [ ] 4.3 seen-store: no re-prompt after restart
 
