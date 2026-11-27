@@ -2,10 +2,31 @@
 
 import configparser
 import logging
+import shlex
 import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+def _quote_exec_token(token: str) -> str:
+    """Quote one token of an Exec= line if needed. Field codes like %U stay unquoted."""
+    if token and not any(c in token for c in ' \t\n"\'\\<>~|&;$*?#()`'):
+        return token
+    escaped = token.replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`')
+    escaped = escaped.replace('$', '\\$')
+    return f'"{escaped}"'
+
+
+def rewrite_exec(original: str | None, program: str) -> str:
+    """Replace the program (first token) of an Exec value with `program`, keep the arguments."""
+    program = program.replace('%', '%%')
+    try:
+        tokens = shlex.split(original) if original else []
+    except ValueError:
+        tokens = []
+    rest = tokens[1:]
+    return ' '.join([_quote_exec_token(program), *(_quote_exec_token(t) for t in rest)])
 
 
 class DesktopFile:
@@ -41,9 +62,8 @@ class DesktopFile:
         return None
 
     def set_exec(self, exec_path: str) -> None:
-        if ' ' in exec_path and not (exec_path.startswith('"') and exec_path.endswith('"')):
-            exec_path = f'"{exec_path}"'
-        self._set('Exec', exec_path)
+        """Point Exec at `exec_path`, keeping the original arguments."""
+        self._set('Exec', rewrite_exec(self.get_exec(), exec_path))
 
     def set_icon(self, icon_path: str) -> None:
         self._set('Icon', icon_path)
@@ -62,6 +82,10 @@ class DesktopFile:
     def update_exec_icon(self, exec_path: str, icon_path: str) -> None:
         self.set_exec(exec_path)
         self.set_icon(icon_path)
+        self.parser.remove_option('Desktop Entry', 'TryExec')
+        for section in self.parser.sections():
+            if section.startswith('Desktop Action ') and self.parser.has_option(section, 'Exec'):
+                self.parser[section]['Exec'] = rewrite_exec(self.parser[section]['Exec'], exec_path)
 
     def write(self, path: Path | None = None) -> None:
         target = path or self.path

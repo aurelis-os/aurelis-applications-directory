@@ -125,3 +125,26 @@ def test_parse_duplicate_keys_and_unicode(tmp_path):
     d = DesktopFile.parse(p)
     assert d.get_name() == 'Café'
     assert d.get_exec() == 'b'  # last duplicate wins with strict=False
+
+
+def test_update_exec_keeps_arguments_and_drops_tryexec(tmp_path):
+    p = tmp_path / 'a.desktop'
+    p.write_text(
+        '[Desktop Entry]\nName=A\nExec=myapp --no-sandbox %U\nTryExec=myapp\nIcon=a\n'
+        '[Desktop Action new]\nName=New\nExec=myapp --new\n',
+        encoding='utf-8',
+    )
+    d = DesktopFile.parse(p)
+    d.update_exec_icon('/opt/My Apps/AppRun', '/opt/icon.png')
+    assert d.get_exec() == '"/opt/My Apps/AppRun" --no-sandbox %U'
+    assert d.get_icon() == '/opt/icon.png'
+    assert not d.parser.has_option('Desktop Entry', 'TryExec')
+    assert d.parser['Desktop Action new']['Exec'] == '"/opt/My Apps/AppRun" --new'
+
+
+def test_update_exec_plain_path(tmp_path):
+    p = tmp_path / 'a.desktop'
+    p.write_text('[Desktop Entry]\nName=A\nExec=AppRun\n', encoding='utf-8')
+    d = DesktopFile.parse(p)
+    d.update_exec_icon('/opt/x/AppRun', '')
+    assert d.get_exec() == '/opt/x/AppRun'
