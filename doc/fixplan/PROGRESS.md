@@ -81,7 +81,8 @@
   done: 3c939c6 — 73 passed
 - [x] 7.3 extract without executing (extract.py)
   done: 04c4515 — 76 passed
-- [ ] 7.4 use extract.py everywhere; no chmod before confirmation
+- [x] 7.4 use extract.py everywhere; no chmod before confirmation
+  done: 39c4025 — 76 passed
 
 ## Phase 8 — docs & cleanup
 - [ ] 8.1 docs match code
