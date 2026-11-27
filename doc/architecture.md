@@ -48,10 +48,22 @@ App Dir Launcher is a Python daemon that watches `~/Applications` (configurable)
 - The watcher is started before the startup scan, so a file arriving during the scan is not missed.
 - Events are handled one at a time (`_wizard_lock`), and the same path is never handled twice at once.
 - Install: a new AppImage that is not in `seen.json` → install wizard. The file is marked as seen once the wizard has run (installed, cancelled or failed), so it is not offered again after a restart.
-- Uninstall: a deleted entry in the watch directory is looked up **by link path** in the manifests (`find_manifest_by_link_name`). Entries that no manifest owns are ignored. Links locked in `lock.json` (during an update) are skipped.
+- Uninstall: a deleted entry in the watch directory is looked up **by link path** in the manifests (`find_manifest_by_link_name`). Entries that no manifest owns are ignored. Links locked in `lock.json` (during an update) are skipped by both the watcher and the daemon event handler.
 - Wizard exit codes: `0` done, `1` cancelled, `2` error (notification). On cancel of an uninstall the daemon recreates the exact link the user removed.
 - If no `DISPLAY`/`WAYLAND_DISPLAY` is available, the daemon logs a clear error and does not mark the file as handled.
 - If the watcher stops unexpectedly, the daemon exits with status 1 so systemd restarts it.
+
+### Update Lock Mechanism
+
+During an update, when the user chooses to keep the old version, the system must rename the old symlink (e.g., `AppName` → `AppName v1.0`) to make room for the new version. This rename generates a deletion event for the old link name, which could incorrectly trigger the uninstall wizard.
+
+To prevent this race condition, the update lock mechanism uses a two-layer defense:
+
+1. **Lock refresh before rename** (`operations.py`): immediately before renaming the old symlink, the lock on the old name is refreshed to extend its TTL by 15 minutes from that moment.
+
+2. **Selective unlock** (`wizard.py`): when keeping the old version, the wizard only unlocks the new versioned name immediately. The old plain-name lock is left to expire naturally via TTL, ensuring it remains active when the daemon processes the deletion event.
+
+This ensures that by the time the daemon receives the filesystem deletion event (typically milliseconds later), the lock is still active and the uninstall wizard is correctly skipped. Normal uninstalls (user manually deletes a link) are unaffected because those links are never locked.
 
 ## Install steps
 
@@ -62,7 +74,7 @@ App Dir Launcher is a Python daemon that watches `~/Applications` (configurable)
 3. Handle the `AppDir` / `squashfs-root` symlink case, find the `.desktop` file (top level first), read `Name` and the version.
 4. Move the extracted tree to `~/.local/share/appimages/<n>-<VERSION>/`.
 5. Rename the `.desktop` to `<n>-<VERSION>.desktop` and rewrite it: `Exec` (the program is replaced by the absolute `AppRun`; arguments and `%U`-style field codes are kept), `Icon` (absolute path), remove `TryExec`.
-6. For an update, remove the old version (*Remove the old version*, only now, after the new one is in place) or rename its link to `<n> v<VERSION>` (*Keep the old version*).
+6. For an update, remove the old version (*Remove the old version*, only now, after the new one is in place) or rename its link to `<n> v<VERSION>` (*Keep the old version*). When keeping the old version, the lock on the old link name is refreshed immediately before the rename to prevent the daemon from incorrectly triggering uninstall.
 7. Create the symlink `~/.local/share/applications/<n>-<VERSION>.desktop` and the symlink `~/Applications/<n>` (no `.desktop` extension; `<n> - <VERSION>` if the name is taken).
 8. Write `<n>-<VERSION>.manifest`.
 9. Dispose of the original AppImage: delete (default), move to `~/Applications/Pool`, or leave in place.
@@ -105,7 +117,7 @@ Manifests written by older versions have no `id`; it is derived from `desktop_na
 | Path | Content |
 | --- | --- |
 | `~/.config/applications-directory-launcher/config.toml`, `ignore` | configuration |
-| `~/.config/applications-directory-launcher/lock.json` | update locks (expire after 15 minutes) |
+| `~/.config/applications-directory-launcher/lock.json` | update locks to prevent uninstall triggers during rename operations (expire after 15 minutes) |
 | `~/.config/applications-directory-launcher/appimage-launch-prefs.json` | `appimage-launch` answers |
 | `~/.local/state/applications-directory-launcher/seen.json` | AppImages already offered |
 

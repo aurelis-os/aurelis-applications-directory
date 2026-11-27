@@ -70,7 +70,7 @@ update-desktop-database ~/.local/share/applications
 - **Nothing happens when I delete a link:** only links created by an install (listed in a manifest) trigger the wizard. Deleting other files in `~/Applications` is ignored.
 - **I cancelled and the link came back:** that is intended.
 - **Two versions installed:** delete the link of the version you want to remove (`<n> v<VERSION>` for the older one); the other version stays.
-- **Uninstall skipped during an update:** links locked in `lock.json` are ignored for up to 15 minutes; delete `~/.config/applications-directory-launcher/lock.json` if a crashed wizard left one behind.
+- **Uninstall skipped during an update:** when updating an app and choosing to keep the old version, the old link is temporarily locked to prevent the daemon from incorrectly triggering uninstall when it's renamed. The lock expires automatically after 15 minutes. If a crashed wizard left a lock behind, delete `~/.config/applications-directory-launcher/lock.json`.
 - **No manifest:** only paths computed from `Name` and `X-AppImage-Version` are removed, never by pattern.
 
 ## Manual cleanup
