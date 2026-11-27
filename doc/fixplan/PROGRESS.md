@@ -17,7 +17,8 @@
   done: e190347 — 39 passed
 - [x] 1.2 is_within path guard + manifest removal guard
   done: bbfe15c — 41 passed
-- [ ] 1.3 safe manual uninstall
+- [x] 1.3 safe manual uninstall
+  done: 6d22d6d — 42 passed
 
 ## Phase 2 — detection & desktop files
 - [ ] 2.1 AppImage magic detection
