@@ -10,7 +10,7 @@ def test_parse_desktop_file(tmp_path: Path):
     desktop_path.write_text("""[Desktop Entry]
 Type=Application
 Name=TestApp
-Version=1.0.0
+X-AppImage-Version=1.0.0
 Exec=AppRun
 Icon=testapp
 Comment=A test application
@@ -72,7 +72,7 @@ def test_write_new_desktop(tmp_path: Path):
     assert desktop_path.exists()
     content = desktop_path.read_text()
     assert 'Name=NewApp' in content
-    assert 'Version=2.0.0' in content
+    assert 'X-AppImage-Version=2.0.0' in content
     assert 'Exec=/path/to/AppRun' in content
     assert 'Icon=/path/to/icon.png' in content
 
@@ -89,7 +89,7 @@ def test_write_new_desktop_with_spaces(tmp_path: Path):
     assert desktop_path.exists()
     content = desktop_path.read_text()
     assert 'Name=NewApp' in content
-    assert 'Version=2.0.0' in content
+    assert 'X-AppImage-Version=2.0.0' in content
     assert 'Exec="/path with spaces/to/AppRun"' in content
     assert 'Icon=/path/to/icon.png' in content
 

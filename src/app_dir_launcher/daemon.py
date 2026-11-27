@@ -65,6 +65,7 @@ class Daemon:
             await self._spawn_install_wizard(path)
         elif event_type == 'deleted':
             from . import update_lock
+
             name = path.stem if path.suffix == '.desktop' else path.name
             if update_lock.is_locked(path.name):
                 logger.info('Skipping uninstall for locked file: %s', path.name)
@@ -104,13 +105,18 @@ class Daemon:
             elif returncode == 2:
                 logger.error('Install wizard failed for %s', appimage_path)
                 from .utils import notify
+
                 notify('App Dir Launcher', f'Failed to install {appimage_path.name}')
             else:
-                logger.error('Install wizard exited with unknown code %d for %s', returncode, appimage_path)
+                logger.error(
+                    'Install wizard exited with unknown code %d for %s', returncode, appimage_path
+                )
         except Exception as e:
             logger.error('Failed to spawn install wizard for %s: %s', appimage_path, e)
 
-    async def _spawn_uninstall_wizard(self, desktop_path: Path, original_symlink: Path | None = None) -> None:
+    async def _spawn_uninstall_wizard(
+        self, desktop_path: Path, original_symlink: Path | None = None
+    ) -> None:
         """Spawn the uninstall wizard as a subprocess and handle exit codes."""
         cmd = [
             sys.executable,
@@ -133,9 +139,12 @@ class Daemon:
             elif returncode == 2:
                 logger.error('Uninstall wizard failed for %s', desktop_path)
                 from .utils import notify
+
                 notify('App Dir Launcher', f'Failed to uninstall {desktop_path.stem}')
             else:
-                logger.error('Uninstall wizard exited with unknown code %d for %s', returncode, desktop_path)
+                logger.error(
+                    'Uninstall wizard exited with unknown code %d for %s', returncode, desktop_path
+                )
         except Exception as e:
             logger.error('Failed to spawn uninstall wizard for %s: %s', desktop_path, e)
 
@@ -150,7 +159,9 @@ class Daemon:
 
             ops = InstallOperations(self.config)
 
-            with tempfile.TemporaryDirectory(dir=self.config.install_dir, prefix='info-extract-') as tmpdir:
+            with tempfile.TemporaryDirectory(
+                dir=self.config.install_dir, prefix='info-extract-'
+            ) as tmpdir:
                 tmp_path = Path(tmpdir)
                 run_cmd([str(appimage_path), '--appimage-extract'], cwd=tmp_path, check=True)
 
@@ -161,7 +172,9 @@ class Daemon:
 
                 desktop_file = find_desktop_file(extract_dir)
                 if not desktop_file:
-                    logger.warning('No .desktop file found for symlink recreation: %s', appimage_path)
+                    logger.warning(
+                        'No .desktop file found for symlink recreation: %s', appimage_path
+                    )
                     return
 
                 desktop = DesktopFile.parse(desktop_file)
@@ -197,7 +210,9 @@ class Daemon:
 
             apps_name_link = self.config.watch_dir / safe_name
             if apps_name_link.exists():
-                apps_name_link = self.config.watch_dir / f'{safe_name} - {desktop.get_version() or ""}'
+                apps_name_link = (
+                    self.config.watch_dir / f'{safe_name} - {desktop.get_version() or ""}'
+                )
 
             apps_name_link.symlink_to(desktop_path)
             logger.info('Recreated uninstall symlink: %s -> %s', apps_name_link, desktop_path)

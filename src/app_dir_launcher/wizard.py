@@ -25,7 +25,12 @@ from PyQt6.QtWidgets import (
 from .config import Config
 from .desktop import DesktopFile
 from .operations import InstallOperations, UninstallOperations
-from .utils import find_desktop_file, get_appimage_version_from_filename, get_file_mtime_iso, read_json
+from .utils import (
+    find_desktop_file,
+    get_appimage_version_from_filename,
+    get_file_mtime_iso,
+    read_json,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +86,7 @@ def _is_dark_theme() -> bool:
 # Icon extraction worker
 # ---------------------------------------------------------------------------
 
+
 def _find_icon(extract_dir: Path, icon_hint: str | None) -> Path | None:
     if icon_hint:
         for ext in ('.png', '.svg', '.xpm', '.ico'):
@@ -99,6 +105,7 @@ def _find_icon(extract_dir: Path, icon_hint: str | None) -> Path | None:
 # ---------------------------------------------------------------------------
 # Spinner label (animated SVG or unicode fallback)
 # ---------------------------------------------------------------------------
+
 
 class SpinnerLabel(QLabel):
     """Shows an animated spinner SVG, or a rotating unicode char as fallback."""
@@ -140,6 +147,7 @@ class SpinnerLabel(QLabel):
 # Two-panel base layout
 # ---------------------------------------------------------------------------
 
+
 class TwoPanel(QWidget):
     """Left dark icon panel (30%) + right content panel (70%)."""
 
@@ -174,14 +182,19 @@ class TwoPanel(QWidget):
     def set_icon(self, path: Path):
         px = QPixmap(str(path))
         if not px.isNull():
-            px = px.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio,
-                           Qt.TransformationMode.SmoothTransformation)
+            px = px.scaled(
+                64,
+                64,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
             self.icon_label.setPixmap(px)
 
 
 # ---------------------------------------------------------------------------
 # Update page (page 0, shown before info page when app already installed)
 # ---------------------------------------------------------------------------
+
 
 class UpdatePage(QWidget):
     proceed_text_changed = pyqtSignal(str)
@@ -233,6 +246,7 @@ class UpdatePage(QWidget):
 # Info page (page 1)
 # ---------------------------------------------------------------------------
 
+
 class InfoPage(QWidget):
     def __init__(self, mode: str = 'install', parent=None):
         """mode: 'install' or 'uninstall'"""
@@ -279,12 +293,17 @@ class InfoPage(QWidget):
             rl.addWidget(self._sub_options)
 
             self.keep_cb.toggled.connect(self._sub_options.setVisible)
-            self.leave_rb.toggled.connect(lambda checked: self.pool_rb.setChecked(not checked) if checked else None)
-            self.pool_rb.toggled.connect(lambda checked: self.leave_rb.setChecked(not checked) if checked else None)
+            self.leave_rb.toggled.connect(
+                lambda checked: self.pool_rb.setChecked(not checked) if checked else None
+            )
+            self.pool_rb.toggled.connect(
+                lambda checked: self.leave_rb.setChecked(not checked) if checked else None
+            )
 
     def load_appimage(self, appimage_path: Path):
         self._appimage_path = appimage_path
         from .utils import run_cmd
+
         with tempfile.TemporaryDirectory(prefix='info-extract-') as tmpdir:
             tmp_path = Path(tmpdir)
             if not os.access(appimage_path, os.X_OK):
@@ -313,7 +332,13 @@ class InfoPage(QWidget):
                     'icon_hint': icon_hint,
                 }
             else:
-                self._info = {'name': appimage_path.stem, 'version': '', 'generic_name': '', 'comment': '', 'icon_hint': None}
+                self._info = {
+                    'name': appimage_path.stem,
+                    'version': '',
+                    'generic_name': '',
+                    'comment': '',
+                    'icon_hint': None,
+                }
 
             self._info['size_bytes'] = _dir_size(extract_dir)
             self._update_labels()
@@ -335,10 +360,13 @@ class InfoPage(QWidget):
         # Compute disk size from manifest
         config = Config.load()
         size_bytes = 0
-        safe_name = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in self._info['name']).strip()
+        safe_name = ''.join(
+            c if c.isalnum() or c in ' -_' else '_' for c in self._info['name']
+        ).strip()
         for manifest_path in config.install_dir.glob(f'{safe_name}-*.manifest'):
             try:
                 from .utils import read_json
+
                 manifest = read_json(manifest_path)
                 if manifest.get('name') == self._info['name']:
                     for entry in manifest.get('entries', []):
@@ -382,8 +410,9 @@ class InfoPage(QWidget):
             self.desc_label.setText('')
 
         prefix = 'Disk space:' if self._mode == 'uninstall' else 'Installed size:'
-        self.size_label.setText(f'{prefix} {_format_size(size_bytes)}' if size_bytes else f'{prefix} —')
-
+        self.size_label.setText(
+            f'{prefix} {_format_size(size_bytes)}' if size_bytes else f'{prefix} —'
+        )
 
     def get_appimage_disposition(self) -> str:
         """Returns 'delete', 'leave', or 'pool'."""
@@ -398,6 +427,7 @@ class InfoPage(QWidget):
 # ---------------------------------------------------------------------------
 # Progress step row
 # ---------------------------------------------------------------------------
+
 
 class StepRow(QWidget):
     """A single progress row: [spinner/check] [label ........] [status icon]"""
@@ -446,6 +476,7 @@ class StepRow(QWidget):
 # Progress page (page 2)
 # ---------------------------------------------------------------------------
 
+
 class ProgressPage(QWidget):
     def __init__(self, steps: list[str], parent=None):
         super().__init__(parent)
@@ -484,6 +515,7 @@ class ProgressPage(QWidget):
 # ---------------------------------------------------------------------------
 # Base wizard shell
 # ---------------------------------------------------------------------------
+
 
 class BaseWizard(QWidget):
     def __init__(self, title: str, parent=None):
@@ -605,6 +637,7 @@ class BaseWizard(QWidget):
 # Install wizard
 # ---------------------------------------------------------------------------
 
+
 class InstallWizard(BaseWizard):
     def __init__(self, appimage_path: Path, config: Config, parent=None):
         super().__init__('AppImage Installation')
@@ -626,14 +659,17 @@ class InstallWizard(BaseWizard):
         if existing and existing.get('version') == info.get('version'):
             # Same version already installed — show already-installed dialog
             from PyQt6.QtWidgets import QMessageBox
+
             QMessageBox.information(
                 None,
                 'Already Installed',
-                f"{info.get('name')} {info.get('version')} is already installed.",
+                f'{info.get("name")} {info.get("version")} is already installed.',
             )
             sys.exit(0)
 
-        self.progress_page = ProgressPage(['Extract', 'Add launcher', 'Add application icon', 'Test'])
+        self.progress_page = ProgressPage(
+            ['Extract', 'Add launcher', 'Add application icon', 'Test']
+        )
 
         cancel_btn = QPushButton('Cancel')
         cancel_btn.clicked.connect(lambda: sys.exit(1))
@@ -647,28 +683,31 @@ class InstallWizard(BaseWizard):
             self._update_page.proceed_text_changed.emit('Update')  # default
             self._proceed_btn.setText('Update')
             self._proceed_btn.clicked.connect(self._on_update_proceed)
-            self.add_page(self._update_page)   # index 0
-            self.add_page(self.info_page)       # index 1
-            self.add_page(self.progress_page)   # index 2
+            self.add_page(self._update_page)  # index 0
+            self.add_page(self.info_page)  # index 1
+            self.add_page(self.progress_page)  # index 2
             # Copy icon to update page once info_page has it
             icon_px = self.info_page.panels.icon_label.pixmap()
             if icon_px and not icon_px.isNull():
                 self._update_page.panels.icon_label.setPixmap(icon_px)
         else:
             self._proceed_btn.clicked.connect(self._on_install)
-            self.add_page(self.info_page)       # index 0
-            self.add_page(self.progress_page)   # index 1
+            self.add_page(self.info_page)  # index 0
+            self.add_page(self.progress_page)  # index 1
 
         self.set_buttons([cancel_btn, self._proceed_btn])
 
     def _on_update_proceed(self):
         from . import update_lock
+
         action = self._update_page.get_action()
         manifest = self._existing_manifest
         app_name = manifest.get('name', '')
         if action == 'update':
-            from .operations import UninstallOperations
             from pathlib import Path as _Path
+
+            from .operations import UninstallOperations
+
             uninstall_ops = UninstallOperations(self.config)
             # Lock all watch-dir symlinks for this app before touching them
             plain_link = self.config.watch_dir / app_name
@@ -676,10 +715,17 @@ class InstallWizard(BaseWizard):
                 update_lock.lock(plain_link.name)
                 plain_link.unlink()
             for entry in manifest.get('entries', []):
-                if entry['type'] == 'symlink' and Path(entry['path']).parent == self.config.watch_dir:
+                if (
+                    entry['type'] == 'symlink'
+                    and Path(entry['path']).parent == self.config.watch_dir
+                ):
                     update_lock.lock(Path(entry['path']).name)
             desktop_entry = next(
-                (e for e in manifest.get('entries', []) if e['type'] == 'file' and e['path'].endswith('.desktop')),
+                (
+                    e
+                    for e in manifest.get('entries', [])
+                    if e['type'] == 'file' and e['path'].endswith('.desktop')
+                ),
                 None,
             )
             desktop_path = _Path(desktop_entry['path']) if desktop_entry else None
@@ -690,8 +736,11 @@ class InstallWizard(BaseWizard):
             # Lock before rename so the observer ignores the IN_MOVED_FROM event
             entries = manifest.get('entries', [])
             watch_link_entry = next(
-                (e for e in entries if e['type'] == 'symlink' and
-                 Path(e['path']).parent == self.config.watch_dir),
+                (
+                    e
+                    for e in entries
+                    if e['type'] == 'symlink' and Path(e['path']).parent == self.config.watch_dir
+                ),
                 None,
             )
             if watch_link_entry:
@@ -763,6 +812,7 @@ class InstallWizard(BaseWizard):
         if not name:
             return
         from . import update_lock
+
         manifest = self._existing_manifest or {}
         for entry in manifest.get('entries', []):
             if entry['type'] == 'symlink' and Path(entry['path']).parent == self.config.watch_dir:
@@ -776,8 +826,11 @@ class InstallWizard(BaseWizard):
 # Uninstall wizard
 # ---------------------------------------------------------------------------
 
+
 class UninstallWizard(BaseWizard):
-    def __init__(self, desktop_path: Path, config: Config, original_symlink: Path | None = None, parent=None):
+    def __init__(
+        self, desktop_path: Path, config: Config, original_symlink: Path | None = None, parent=None
+    ):
         super().__init__('AppImage Uninstall')
         self.desktop_path = desktop_path
         self.config = config
@@ -850,18 +903,23 @@ class UninstallWizard(BaseWizard):
 # Workers
 # ---------------------------------------------------------------------------
 
+
 class InstallWorker(QObject):
     progress = pyqtSignal(str, float)
     finished = pyqtSignal(bool, dict)
 
-    def __init__(self, operations: InstallOperations, appimage_path: Path, disposition: str = 'delete'):
+    def __init__(
+        self, operations: InstallOperations, appimage_path: Path, disposition: str = 'delete'
+    ):
         super().__init__()
         self.operations = operations
         self.appimage_path = appimage_path
         self.disposition = disposition
 
     def run(self):
-        success, info = self.operations.install(self.appimage_path, self.progress.emit, self.disposition)
+        success, info = self.operations.install(
+            self.appimage_path, self.progress.emit, self.disposition
+        )
         self.finished.emit(success, info or {})
 
 
@@ -882,6 +940,7 @@ class UninstallWorker(QObject):
 # ---------------------------------------------------------------------------
 # Entry points
 # ---------------------------------------------------------------------------
+
 
 def _make_app() -> QApplication:
     if not QApplication.instance():

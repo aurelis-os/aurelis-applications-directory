@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QFrame,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QRadioButton,
@@ -26,12 +25,15 @@ from .desktop import DesktopFile
 from .utils import find_desktop_file
 from .wizard import BaseWizard, InstallWizard, TwoPanel, _find_icon
 
-PREFS_PATH = Path('~/.config/applications-directory-launcher/appimage-launch-prefs.json').expanduser()
+PREFS_PATH = Path(
+    '~/.config/applications-directory-launcher/appimage-launch-prefs.json'
+).expanduser()
 
 
 # ---------------------------------------------------------------------------
 # Prefs helpers
 # ---------------------------------------------------------------------------
+
 
 def _load_prefs() -> dict[str, Any]:
     try:
@@ -61,6 +63,7 @@ def _remove_entry(prefs: dict, filename: str) -> None:
 # Info extraction (no install, just read metadata)
 # ---------------------------------------------------------------------------
 
+
 def _extract_info(appimage_path: Path) -> tuple[dict[str, Any], Path | None]:
     """Return (info_dict, icon_tmp_path). icon_tmp_path lives in a temp dir — caller must keep tmpdir alive."""
     info: dict[str, Any] = {
@@ -74,18 +77,21 @@ def _extract_info(appimage_path: Path) -> tuple[dict[str, Any], Path | None]:
     try:
         with tempfile.TemporaryDirectory(prefix='launch-extract-') as tmpdir:
             tmp = Path(tmpdir)
-            subprocess.run([str(appimage_path), '--appimage-extract'], cwd=tmp,
-                           capture_output=True, check=True)
+            subprocess.run(
+                [str(appimage_path), '--appimage-extract'], cwd=tmp, capture_output=True, check=True
+            )
             extract_dir = tmp / 'squashfs-root'
             desktop_file = find_desktop_file(extract_dir)
             if desktop_file:
                 d = DesktopFile.parse(desktop_file)
-                info.update({
-                    'name': d.get_name() or appimage_path.stem,
-                    'version': d.get_version() or '',
-                    'generic_name': d._get('GenericName') or '',
-                    'comment': d._get('Comment') or '',
-                })
+                info.update(
+                    {
+                        'name': d.get_name() or appimage_path.stem,
+                        'version': d.get_version() or '',
+                        'generic_name': d._get('GenericName') or '',
+                        'comment': d._get('Comment') or '',
+                    }
+                )
                 icon_hint = d.get_icon()
             else:
                 icon_hint = None
@@ -94,6 +100,7 @@ def _extract_info(appimage_path: Path) -> tuple[dict[str, Any], Path | None]:
             if found:
                 # Copy icon out before tmpdir is deleted
                 import shutil
+
                 icon_tmp = Path(tempfile.mktemp(suffix=found.suffix, prefix='launch-icon-'))
                 shutil.copy2(found, icon_tmp)
                 icon_path = icon_tmp
@@ -106,6 +113,7 @@ def _extract_info(appimage_path: Path) -> tuple[dict[str, Any], Path | None]:
 # ---------------------------------------------------------------------------
 # Launch wizard (page 1 only)
 # ---------------------------------------------------------------------------
+
 
 class LaunchWizard(BaseWizard):
     def __init__(self, appimage_path: Path, parent=None):
@@ -131,8 +139,12 @@ class LaunchWizard(BaseWizard):
         if icon_path and icon_path.exists():
             px = QPixmap(str(icon_path))
             if not px.isNull():
-                px = px.scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio,
-                               Qt.TransformationMode.SmoothTransformation)
+                px = px.scaled(
+                    64,
+                    64,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
                 self._panels.icon_label.setPixmap(px)
 
         rl = self._panels.right_layout
@@ -229,9 +241,10 @@ class LaunchWizard(BaseWizard):
 # Entry point
 # ---------------------------------------------------------------------------
 
+
 def main():
     if len(sys.argv) < 2:
-        print(f'Usage: appimage-launch <appimageFilePath>', file=sys.stderr)
+        print('Usage: appimage-launch <appimageFilePath>', file=sys.stderr)
         sys.exit(1)
 
     appimage_path = Path(sys.argv[1]).resolve()

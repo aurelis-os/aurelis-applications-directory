@@ -20,7 +20,7 @@ class AppImageInstaller:
         if success and manifest_info:
             notify(
                 'App Dir Launcher',
-                f"{manifest_info['name']} {manifest_info['version']} installed",
+                f'{manifest_info["name"]} {manifest_info["version"]} installed',
                 action='launch',
                 action_label='Launch',
             )

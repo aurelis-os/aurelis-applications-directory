@@ -47,7 +47,9 @@ class InstallOperations:
         self.config = config
 
     def install(
-        self, appimage_path: Path, progress_callback: ProgressCallback | None = None,
+        self,
+        appimage_path: Path,
+        progress_callback: ProgressCallback | None = None,
         disposition: str = 'delete',
     ) -> tuple[bool, dict[str, Any] | None]:
         """Install an AppImage.
@@ -65,7 +67,9 @@ class InstallOperations:
         with tempfile.TemporaryDirectory(dir=self.config.install_dir, prefix='extract-') as tmpdir:
             tmp_path = Path(tmpdir)
             try:
-                return self._install_to_temp(appimage_path, tmp_path, progress_callback, disposition)
+                return self._install_to_temp(
+                    appimage_path, tmp_path, progress_callback, disposition
+                )
             except Exception as e:
                 logger.error('Installation failed for %s: %s', appimage_path, e)
                 return False, None
@@ -119,7 +123,12 @@ class InstallOperations:
 
         if final_dir.exists():
             logger.info('Already installed: %s', final_name)
-            return True, {'name': name, 'version': version, 'final_name': final_name, 'final_dir': str(final_dir)}
+            return True, {
+                'name': name,
+                'version': version,
+                'final_name': final_name,
+                'final_dir': str(final_dir),
+            }
 
         if progress_callback:
             progress_callback('Extract', 0.5)
@@ -235,8 +244,11 @@ class InstallOperations:
         version = manifest.get('version', '')
         entries = manifest.get('entries', [])
         watch_link_entry = next(
-            (e for e in entries if e['type'] == 'symlink' and
-             Path(e['path']).parent == self.config.watch_dir),
+            (
+                e
+                for e in entries
+                if e['type'] == 'symlink' and Path(e['path']).parent == self.config.watch_dir
+            ),
             None,
         )
         if not watch_link_entry:
@@ -247,9 +259,13 @@ class InstallOperations:
         if old_path.exists() or old_path.is_symlink():
             old_path.rename(new_path)
             watch_link_entry['path'] = str(new_path)
-            manifest_path = self.config.install_dir / f"{manifest.get('desktop_name', '').replace('.desktop', '')}.manifest"
+            manifest_path = (
+                self.config.install_dir
+                / f'{manifest.get("desktop_name", "").replace(".desktop", "")}.manifest'
+            )
             if manifest_path.exists():
                 from .utils import write_json
+
                 write_json(manifest_path, manifest)
             logger.info('Renamed watch dir link %s -> %s', old_path, new_path)
 
@@ -314,6 +330,7 @@ class UninstallOperations:
         for manifest_path in self.config.install_dir.glob('*.manifest'):
             try:
                 from .utils import read_json
+
                 manifest = read_json(manifest_path)
                 if manifest.get('name') == name:
                     return manifest
@@ -367,6 +384,7 @@ class UninstallOperations:
             progress_callback('Cleaning up', 0.0)
 
         from .utils import read_json
+
         for manifest_path in self.config.install_dir.glob(f'{safe_name}-*.manifest'):
             try:
                 manifest = read_json(manifest_path)

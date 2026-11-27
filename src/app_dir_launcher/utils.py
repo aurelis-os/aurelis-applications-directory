@@ -127,6 +127,7 @@ def notify(
 def get_appimage_version_from_filename(path: Path) -> str | None:
     """Extract version from AppImage filename, e.g. App-1.2.3-arch.appimage -> '1.2.3'."""
     import re
+
     stem = path.stem
     for part in stem.split('-'):
         if re.match(r'^\d+[\d.]+$', part):

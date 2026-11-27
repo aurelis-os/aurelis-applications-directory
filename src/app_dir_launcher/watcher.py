@@ -161,10 +161,7 @@ class FileWatcher:
                     if self.should_ignore(path):
                         continue
                     if event_type == 'deleted':
-                        if (
-                            self._is_app_symlink
-                            and self._is_app_symlink(path.name)
-                        ):
+                        if self._is_app_symlink and self._is_app_symlink(path.name):
                             logger.info('Detected deleted app symlink: %s', path.name)
                             self._schedule_immediate(path, 'deleted')
                         elif is_desktop_file(path):

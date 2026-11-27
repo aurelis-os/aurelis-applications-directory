@@ -39,11 +39,13 @@ def install_service() -> int:
 
 def run_wizard_install(appimage_path: Path) -> int:
     from .wizard import run_install_wizard
+
     return run_install_wizard(appimage_path)
 
 
 def run_wizard_uninstall(desktop_path: Path, original_symlink: Path | None = None) -> int:
     from .wizard import run_uninstall_wizard
+
     return run_uninstall_wizard(desktop_path, original_symlink)
 
 
@@ -58,14 +60,14 @@ def main() -> int:
     parser.add_argument(
         '--install-service', action='store_true', help='Install and enable systemd user service'
     )
-    parser.add_argument(
-        '--wizard-install', type=Path, help='Launch install wizard for AppImage'
-    )
+    parser.add_argument('--wizard-install', type=Path, help='Launch install wizard for AppImage')
     parser.add_argument(
         '--wizard-uninstall', type=Path, help='Launch uninstall wizard for desktop file'
     )
     parser.add_argument(
-        '--original-symlink', type=Path, help='Original symlink path for uninstall cancel recreation'
+        '--original-symlink',
+        type=Path,
+        help='Original symlink path for uninstall cancel recreation',
     )
     args = parser.parse_args()
 

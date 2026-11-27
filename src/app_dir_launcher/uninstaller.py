@@ -18,7 +18,7 @@ class AppImageUninstaller:
     async def uninstall(self, desktop_path: Path) -> bool:
         success, app_info = self._operations.uninstall(desktop_path)
         if success and app_info:
-            notify('App Dir Launcher', f"{app_info['name']} {app_info['version']} uninstalled")
+            notify('App Dir Launcher', f'{app_info["name"]} {app_info["version"]} uninstalled')
         return success
 
     def _find_manifest(self, name: str):
