@@ -69,7 +69,8 @@
 ## Phase 6 — packaging
 - [x] 6.1 service unit as package data + --install-service
   done: 44418ec — 70 passed
-- [ ] 6.2 Makefile + install.sh + uninstall.sh
+- [x] 6.2 Makefile + install.sh + uninstall.sh
+  done: 407e323 — 70 passed
 - [ ] 6.3 display environment check
 
 ## Phase 7 — security hardening
