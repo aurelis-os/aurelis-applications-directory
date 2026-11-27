@@ -29,7 +29,6 @@ from .utils import (
     find_desktop_file,
     get_appimage_version_from_filename,
     get_file_mtime_iso,
-    read_json,
     sanitize_name,
     sanitize_version,
 )
@@ -50,16 +49,9 @@ def _format_size(nbytes: int) -> str:
 
 
 def _find_existing_installation(config: Config, name: str) -> dict | None:
-    """Return manifest if an app with the same name is already installed."""
-    for manifest_path in config.install_dir.glob('*.manifest'):
-        try:
-            manifest = read_json(manifest_path)
-            if manifest.get('name') == name:
-                manifest['_manifest_path'] = str(manifest_path)
-                return manifest
-        except Exception:
-            continue
-    return None
+    """Return the manifest of an installed app with the same name (the first, if several)."""
+    found = UninstallOperations(config).find_manifests_by_name(name)
+    return found[0] if found else None
 
 
 def _dir_size(path: Path) -> int:
@@ -359,25 +351,15 @@ class InfoPage(QWidget):
             'comment': d._get('Comment') or '',
             'icon_hint': d.get_icon(),
         }
-        # Compute disk size from manifest
+        # Compute disk size from the manifest belonging to THIS launcher
         config = Config.load()
         size_bytes = 0
-        safe_name = ''.join(
-            c if c.isalnum() or c in ' -_' else '_' for c in self._info['name']
-        ).strip()
-        for manifest_path in config.install_dir.glob(f'{safe_name}-*.manifest'):
-            try:
-                from .utils import read_json
-
-                manifest = read_json(manifest_path)
-                if manifest.get('name') == self._info['name']:
-                    for entry in manifest.get('entries', []):
-                        p = Path(entry['path'])
-                        if p.is_dir():
-                            size_bytes += _dir_size(p)
-                    break
-            except Exception:
-                pass
+        manifest = UninstallOperations(config).find_manifest_for_desktop(desktop_path)
+        if manifest:
+            for entry in manifest.get('entries', []):
+                p = Path(entry['path'])
+                if p.is_dir() and not p.is_symlink():
+                    size_bytes += _dir_size(p)
         self._info['size_bytes'] = size_bytes
         self._update_labels()
 
