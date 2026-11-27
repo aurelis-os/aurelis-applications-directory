@@ -11,13 +11,13 @@ logger = logging.getLogger(__name__)
 class DesktopFile:
     def __init__(self, path: Path):
         self.path = path
-        self.parser = configparser.ConfigParser(interpolation=None)
+        self.parser = configparser.ConfigParser(interpolation=None, strict=False)
         self.parser.optionxform = str
 
     @classmethod
     def parse(cls, path: Path) -> 'DesktopFile':
         desktop = cls(path)
-        desktop.parser.read(path)
+        desktop.parser.read(path, encoding='utf-8')
         return desktop
 
     def get_name(self) -> str | None:
@@ -66,7 +66,7 @@ class DesktopFile:
     def write(self, path: Path | None = None) -> None:
         target = path or self.path
         target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open('w') as f:
+        with target.open('w', encoding='utf-8') as f:
             self.parser.write(f, space_around_delimiters=False)
 
     def validate(self) -> bool:

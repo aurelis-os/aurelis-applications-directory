@@ -117,3 +117,11 @@ Exec=AppRun
     desktop = DesktopFile.parse(desktop_path)
     result = desktop.validate()
     assert result is True
+
+
+def test_parse_duplicate_keys_and_unicode(tmp_path):
+    p = tmp_path / 'a.desktop'
+    p.write_text('[Desktop Entry]\nName=Café\nExec=a\nExec=b\n', encoding='utf-8')
+    d = DesktopFile.parse(p)
+    assert d.get_name() == 'Café'
+    assert d.get_exec() == 'b'  # last duplicate wins with strict=False
