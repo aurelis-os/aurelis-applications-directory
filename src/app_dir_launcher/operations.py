@@ -16,6 +16,7 @@ from .utils import (
     get_appimage_version_from_filename,
     get_file_mtime_iso,
     is_within,
+    read_json,
     run_cmd,
     safe_rmtree,
     sanitize_name,
@@ -274,8 +275,6 @@ class InstallOperations:
                 / f'{manifest.get("desktop_name", "").replace(".desktop", "")}.manifest'
             )
             if manifest_path.exists():
-                from .utils import write_json
-
                 write_json(manifest_path, manifest)
             logger.info('Renamed watch dir link %s -> %s', old_path, new_path)
 
@@ -329,7 +328,7 @@ class UninstallOperations:
                 logger.error('No Name in desktop file: %s', desktop_path)
                 return False, None
 
-            manifest = self._find_manifest(name)
+            manifest = self.find_manifest_for_desktop(desktop_path) or self._find_manifest(name)
             if not manifest:
                 logger.warning('No manifest found for %s, attempting manual cleanup', name)
                 return self._manual_uninstall(name, desktop_path, progress_callback)
@@ -339,17 +338,53 @@ class UninstallOperations:
             logger.error('Uninstallation failed for %s: %s', desktop_path, e)
             return False, None
 
-    def _find_manifest(self, name: str) -> dict[str, Any] | None:
-        for manifest_path in self.config.install_dir.glob('*.manifest'):
+    def _read_manifests(self) -> list[dict[str, Any]]:
+        manifests: list[dict[str, Any]] = []
+        for manifest_path in sorted(self.config.install_dir.glob('*.manifest')):
             try:
-                from .utils import read_json
-
                 manifest = read_json(manifest_path)
-                if manifest.get('name') == name:
-                    return manifest
             except Exception:
                 continue
+            if isinstance(manifest, dict):
+                manifests.append(manifest)
+        return manifests
+
+    def find_manifests_by_name(self, name: str) -> list[dict[str, Any]]:
+        return [m for m in self._read_manifests() if m.get('name') == name]
+
+    def _find_manifest(self, name: str) -> dict[str, Any] | None:
+        """Manifest for an app name, but only if the name is unambiguous."""
+        found = self.find_manifests_by_name(name)
+        if len(found) > 1:
+            logger.warning('Several installed versions are named %s; refusing to guess', name)
+            return None
+        return found[0] if found else None
+
+    def find_manifest_by_link_name(self, link_name: str) -> dict[str, Any] | None:
+        """Manifest that created the entry `link_name` inside the watch directory."""
+        for manifest in self._read_manifests():
+            for entry in manifest.get('entries', []):
+                path = Path(entry.get('path', ''))
+                if (
+                    entry.get('type') == 'symlink'
+                    and path.parent == self.config.watch_dir
+                    and path.name == link_name
+                ):
+                    return manifest
         return None
+
+    def find_manifest_for_desktop(self, desktop_path: Path) -> dict[str, Any] | None:
+        """Manifest for a launcher stored at install_dir/<id>/<id>.desktop."""
+        if desktop_path.parent.parent != self.config.install_dir:
+            return None
+        try:
+            return read_json(self.config.install_dir / f'{desktop_path.parent.name}.manifest')
+        except Exception:
+            return None
+
+    def desktop_path_for(self, manifest: dict[str, Any]) -> Path:
+        ident = manifest_id(manifest)
+        return self.config.install_dir / ident / f'{ident}.desktop'
 
     def _uninstall_from_manifest(
         self,

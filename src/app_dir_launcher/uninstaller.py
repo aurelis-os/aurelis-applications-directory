@@ -24,3 +24,9 @@ class AppImageUninstaller:
     def _find_manifest(self, name: str):
         """Backward compatibility for daemon.py"""
         return self._operations._find_manifest(name)
+
+    def find_manifest_by_link_name(self, link_name: str):
+        return self._operations.find_manifest_by_link_name(link_name)
+
+    def desktop_path_for(self, manifest):
+        return self._operations.desktop_path_for(manifest)

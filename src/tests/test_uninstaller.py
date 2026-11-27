@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from app_dir_launcher.config import Config
+from app_dir_launcher.operations import UninstallOperations
 from app_dir_launcher.uninstaller import AppImageUninstaller
 
 
@@ -167,3 +168,34 @@ async def test_manual_uninstall_does_not_touch_other_apps(mock_config: Config):
     assert pending.exists()
     assert sibling.exists()
     assert not desktop_path.exists()
+
+
+def _write_manifest(config, ident, name, version, link_name):
+    link = config.watch_dir / link_name
+    manifest = {
+        'id': ident,
+        'name': name,
+        'version': version,
+        'desktop_name': f'{ident}.desktop',
+        'entries': [{'path': str(link), 'type': 'symlink', 'size': 0}],
+    }
+    (config.install_dir / f'{ident}.manifest').write_text(json.dumps(manifest))
+    return manifest
+
+
+def test_find_manifest_by_link_name_distinguishes_versions(mock_config: Config):
+    _write_manifest(mock_config, 'Foo-1.0', 'Foo', '1.0', 'Foo v1.0')
+    _write_manifest(mock_config, 'Foo-2.0', 'Foo', '2.0', 'Foo')
+    ops = UninstallOperations(mock_config)
+    assert ops.find_manifest_by_link_name('Foo v1.0')['version'] == '1.0'
+    assert ops.find_manifest_by_link_name('Foo')['version'] == '2.0'
+    assert ops.find_manifest_by_link_name('Nope') is None
+    assert ops._find_manifest('Foo') is None  # ambiguous name is refused
+
+
+def test_find_manifest_for_desktop(mock_config: Config):
+    _write_manifest(mock_config, 'Foo-1.0', 'Foo', '1.0', 'Foo')
+    ops = UninstallOperations(mock_config)
+    desktop = mock_config.install_dir / 'Foo-1.0' / 'Foo-1.0.desktop'
+    assert ops.find_manifest_for_desktop(desktop)['id'] == 'Foo-1.0'
+    assert ops.find_manifest_for_desktop(mock_config.watch_dir / 'x.desktop') is None
