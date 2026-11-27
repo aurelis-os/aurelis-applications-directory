@@ -60,6 +60,8 @@ class InstallOperations:
         appimage_path: Path,
         progress_callback: ProgressCallback | None = None,
         disposition: str = 'delete',
+        existing: dict[str, Any] | None = None,
+        existing_action: str | None = None,
     ) -> tuple[bool, dict[str, Any] | None]:
         """Install an AppImage.
 
@@ -77,7 +79,12 @@ class InstallOperations:
             tmp_path = Path(tmpdir)
             try:
                 return self._install_to_temp(
-                    appimage_path, tmp_path, progress_callback, disposition
+                    appimage_path,
+                    tmp_path,
+                    progress_callback,
+                    disposition,
+                    existing,
+                    existing_action,
                 )
             except Exception as e:
                 logger.error('Installation failed for %s: %s', appimage_path, e)
@@ -89,6 +96,8 @@ class InstallOperations:
         tmp_path: Path,
         progress_callback: ProgressCallback | None = None,
         disposition: str = 'delete',
+        existing: dict[str, Any] | None = None,
+        existing_action: str | None = None,
     ) -> tuple[bool, dict[str, Any] | None]:
         if progress_callback:
             progress_callback('Extract', 0.0)
@@ -174,6 +183,12 @@ class InstallOperations:
         if not desktop.validate():
             logger.warning('Desktop file validation failed for %s', final_name)
 
+        if existing is not None:
+            if existing_action == 'replace':
+                UninstallOperations(self.config).remove_entries(existing)
+            elif existing_action == 'keep':
+                self.rename_watch_dir_link(existing)
+
         apps_link = self.config.desktop_dir / f'{final_name}.desktop'
         apps_link.symlink_to(final_dir / f'{final_name}.desktop')
 
@@ -249,34 +264,38 @@ class InstallOperations:
             'entries': entries,
         }
 
-    def rename_watch_dir_link(self, manifest: dict) -> None:
-        """Rename the ~/Applications symlink for an existing install to '<NAME> v<VERSION>'."""
-        name = manifest.get('name', '')
-        version = manifest.get('version', '')
+    def rename_watch_dir_link(self, manifest: dict[str, Any]) -> None:
+        """Rename the ~/Applications link of an existing install to '<NAME> v<VERSION>'."""
         entries = manifest.get('entries', [])
-        watch_link_entry = next(
+        link_entry = next(
             (
                 e
                 for e in entries
-                if e['type'] == 'symlink' and Path(e['path']).parent == self.config.watch_dir
+                if e.get('type') == 'symlink' and Path(e['path']).parent == self.config.watch_dir
             ),
             None,
         )
-        if not watch_link_entry:
+        if not link_entry:
             return
-        old_path = Path(watch_link_entry['path'])
-        new_name = f'{name} v{version}'
+        old_path = Path(link_entry['path'])
+        new_name = (
+            f'{sanitize_name(manifest.get("name", ""))} '
+            f'v{sanitize_version(str(manifest.get("version", "")))}'
+        )
         new_path = old_path.parent / new_name
-        if old_path.exists() or old_path.is_symlink():
-            old_path.rename(new_path)
-            watch_link_entry['path'] = str(new_path)
-            manifest_path = (
-                self.config.install_dir
-                / f'{manifest.get("desktop_name", "").replace(".desktop", "")}.manifest'
-            )
-            if manifest_path.exists():
-                write_json(manifest_path, manifest)
-            logger.info('Renamed watch dir link %s -> %s', old_path, new_path)
+        if new_path == old_path or not (old_path.exists() or old_path.is_symlink()):
+            return
+        if new_path.exists() or new_path.is_symlink():
+            logger.warning('Cannot rename %s: %s already exists', old_path, new_path)
+            return
+        old_path.rename(new_path)
+        link_entry['path'] = str(new_path)
+        if 'watch_link' in manifest:
+            manifest['watch_link'] = str(new_path)
+        manifest_path = self.config.install_dir / f'{manifest_id(manifest)}.manifest'
+        if manifest_path.exists():
+            write_json(manifest_path, manifest)
+        logger.info('Renamed watch dir link %s -> %s', old_path, new_path)
 
     def _sanitize_name(self, name: str) -> str:
         return sanitize_name(name)
@@ -386,6 +405,20 @@ class UninstallOperations:
         ident = manifest_id(manifest)
         return self.config.install_dir / ident / f'{ident}.desktop'
 
+    def remove_entries(self, manifest: dict[str, Any]) -> None:
+        """Remove every path listed in a manifest (only inside managed directories)."""
+        roots = self._allowed_roots()
+        for entry in manifest.get('entries', []):
+            path = Path(entry['path'])
+            if not is_within(path, roots):
+                logger.warning('Refusing to remove %s: outside managed directories', path)
+                continue
+            try:
+                safe_rmtree(path)
+                logger.debug('Removed %s', path)
+            except Exception as e:
+                logger.warning('Failed to remove %s: %s', path, e)
+
     def _uninstall_from_manifest(
         self,
         manifest: dict[str, Any],
@@ -398,17 +431,7 @@ class UninstallOperations:
         if progress_callback:
             progress_callback('Cleaning up', 0.0)
 
-        roots = self._allowed_roots()
-        for entry in manifest.get('entries', []):
-            path = Path(entry['path'])
-            if not is_within(path, roots):
-                logger.warning('Refusing to remove %s: outside managed directories', path)
-                continue
-            try:
-                safe_rmtree(path)
-                logger.debug('Removed %s', path)
-            except Exception as e:
-                logger.warning('Failed to remove %s: %s', path, e)
+        self.remove_entries(manifest)
 
         if progress_callback:
             progress_callback('Cleaning up', 0.5)

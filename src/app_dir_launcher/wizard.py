@@ -30,6 +30,8 @@ from .utils import (
     get_appimage_version_from_filename,
     get_file_mtime_iso,
     read_json,
+    sanitize_name,
+    sanitize_version,
 )
 
 logger = logging.getLogger(__name__)
@@ -648,6 +650,8 @@ class InstallWizard(BaseWizard):
         self._install_thread: QThread | None = None
         self._existing_manifest: dict | None = None
         self._update_page: UpdatePage | None = None
+        self._existing_action: str | None = None
+        self._locked_names: list[str] = []
 
         self.info_page = InfoPage(mode='install')
         self.info_page.load_appimage(appimage_path)
@@ -698,56 +702,8 @@ class InstallWizard(BaseWizard):
         self.set_buttons([cancel_btn, self._proceed_btn])
 
     def _on_update_proceed(self):
-        from . import update_lock
-
-        action = self._update_page.get_action()
-        manifest = self._existing_manifest
-        app_name = manifest.get('name', '')
-        if action == 'update':
-            from pathlib import Path as _Path
-
-            from .operations import UninstallOperations
-
-            uninstall_ops = UninstallOperations(self.config)
-            # Lock all watch-dir symlinks for this app before touching them
-            plain_link = self.config.watch_dir / app_name
-            if plain_link.is_symlink():
-                update_lock.lock(plain_link.name)
-                plain_link.unlink()
-            for entry in manifest.get('entries', []):
-                if (
-                    entry['type'] == 'symlink'
-                    and Path(entry['path']).parent == self.config.watch_dir
-                ):
-                    update_lock.lock(Path(entry['path']).name)
-            desktop_entry = next(
-                (
-                    e
-                    for e in manifest.get('entries', [])
-                    if e['type'] == 'file' and e['path'].endswith('.desktop')
-                ),
-                None,
-            )
-            desktop_path = _Path(desktop_entry['path']) if desktop_entry else None
-            if desktop_path:
-                uninstall_ops.uninstall(desktop_path)
-        else:
-            # Keep old version: rename ~/Applications symlink to "<NAME> v<VERSION>"
-            # Lock before rename so the observer ignores the IN_MOVED_FROM event
-            entries = manifest.get('entries', [])
-            watch_link_entry = next(
-                (
-                    e
-                    for e in entries
-                    if e['type'] == 'symlink' and Path(e['path']).parent == self.config.watch_dir
-                ),
-                None,
-            )
-            if watch_link_entry:
-                update_lock.lock(Path(watch_link_entry['path']).name)
-            self.operations.rename_watch_dir_link(manifest)
-        self._locked_app_name = app_name
-        # Proceed to info page
+        # Nothing is changed on disk here. The old version is replaced or kept by the install.
+        self._existing_action = 'replace' if self._update_page.get_action() == 'update' else 'keep'
         self.set_page(self.stack.currentIndex() + 1)
         self._proceed_btn.setText('Install')
         self._proceed_btn.clicked.disconnect()
@@ -767,6 +723,7 @@ class InstallWizard(BaseWizard):
         cancel_btn = QPushButton('Cancel')
         cancel_btn.clicked.connect(self._cancel_install)
         self.set_buttons([cancel_btn])
+        self._lock_existing_links()
         self._start_install()
 
     def _cancel_install(self):
@@ -778,7 +735,13 @@ class InstallWizard(BaseWizard):
 
     def _start_install(self):
         self._install_thread = QThread()
-        self._worker = InstallWorker(self.operations, self.appimage_path, self._disposition)
+        self._worker = InstallWorker(
+            self.operations,
+            self.appimage_path,
+            self._disposition,
+            self._existing_manifest,
+            self._existing_action,
+        )
         self._worker.moveToThread(self._install_thread)
         self._install_thread.started.connect(self._worker.run)
         self._worker.progress.connect(self._on_progress)
@@ -807,19 +770,32 @@ class InstallWizard(BaseWizard):
         close_btn.clicked.connect(lambda: sys.exit(0 if success else 2))
         self.set_buttons([close_btn])
 
-    def _release_update_lock(self):
-        name = getattr(self, '_locked_app_name', None)
-        if not name:
+    def _lock_existing_links(self):
+        """Tell the daemon to ignore removals of this app's links while we change them."""
+        manifest = self._existing_manifest
+        if not manifest:
             return
         from . import update_lock
 
-        manifest = self._existing_manifest or {}
-        for entry in manifest.get('entries', []):
-            if entry['type'] == 'symlink' and Path(entry['path']).parent == self.config.watch_dir:
-                update_lock.unlock(Path(entry['path']).name)
-        plain_link_name = name
-        update_lock.unlock(plain_link_name)
-        self._locked_app_name = None
+        names = [
+            Path(e['path']).name
+            for e in manifest.get('entries', [])
+            if e.get('type') == 'symlink' and Path(e['path']).parent == self.config.watch_dir
+        ]
+        names.append(
+            f'{sanitize_name(manifest.get("name", ""))} '
+            f'v{sanitize_version(str(manifest.get("version", "")))}'
+        )
+        self._locked_names = names
+        for name in names:
+            update_lock.lock(name)
+
+    def _release_update_lock(self):
+        from . import update_lock
+
+        for name in self._locked_names:
+            update_lock.unlock(name)
+        self._locked_names = []
 
 
 # ---------------------------------------------------------------------------
@@ -909,16 +885,27 @@ class InstallWorker(QObject):
     finished = pyqtSignal(bool, dict)
 
     def __init__(
-        self, operations: InstallOperations, appimage_path: Path, disposition: str = 'delete'
+        self,
+        operations: InstallOperations,
+        appimage_path: Path,
+        disposition: str = 'delete',
+        existing: dict | None = None,
+        existing_action: str | None = None,
     ):
         super().__init__()
         self.operations = operations
         self.appimage_path = appimage_path
         self.disposition = disposition
+        self.existing = existing
+        self.existing_action = existing_action
 
     def run(self):
         success, info = self.operations.install(
-            self.appimage_path, self.progress.emit, self.disposition
+            self.appimage_path,
+            self.progress.emit,
+            self.disposition,
+            self.existing,
+            self.existing_action,
         )
         self.finished.emit(success, info or {})
 
