@@ -300,7 +300,7 @@ class InfoPage(QWidget):
         with tempfile.TemporaryDirectory(prefix='info-extract-') as tmpdir:
             tmp_path = Path(tmpdir)
             try:
-                extract_dir = extract_appimage(appimage_path, tmp_path, allow_execute=False)
+                extract_dir = extract_appimage(appimage_path, tmp_path, allow_execute=True)
             except ExtractError as e:
                 logger.warning('%s', e)
                 self._info = {
@@ -780,9 +780,18 @@ class InstallWizard(BaseWizard):
     def _release_update_lock(self):
         from . import update_lock
 
-        for name in self._locked_names:
-            update_lock.unlock(name)
-        self._locked_names = []
+        if self._existing_action == 'keep':
+            # When keeping old version, only unlock the new versioned name (last entry).
+            # Let the old plain-name lock expire naturally via TTL since the old link
+            # no longer exists and we don't want the daemon to trigger uninstall.
+            if self._locked_names:
+                update_lock.unlock(self._locked_names[-1])
+                self._locked_names = []
+        else:
+            # For replace or no existing app, unlock all names
+            for name in self._locked_names:
+                update_lock.unlock(name)
+            self._locked_names = []
 
 
 # ---------------------------------------------------------------------------
