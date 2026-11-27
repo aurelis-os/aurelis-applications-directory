@@ -51,7 +51,8 @@
   done: c9f1254 — 61 passed
 - [x] 4.2 no QThread.terminate; cancel disabled while working
   done: 6cffdef — 61 passed
-- [ ] 4.3 seen-store: no re-prompt after restart
+- [x] 4.3 seen-store: no re-prompt after restart
+  done: a6ad392 — 65 passed
 
 ## Phase 5 — watcher & daemon
 - [ ] 5.1 watcher failure is not silent
