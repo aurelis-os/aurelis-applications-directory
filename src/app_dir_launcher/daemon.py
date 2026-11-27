@@ -54,6 +54,9 @@ class Daemon:
         self.running = True
         await self.watcher.scan_once(self._handle_event)
         await self.watcher.start(self._handle_event)
+        if self.running:
+            logger.error('File watcher stopped unexpectedly')
+            sys.exit(1)
 
     async def stop(self) -> None:
         logger.info('Stopping app-dir-launcher daemon')

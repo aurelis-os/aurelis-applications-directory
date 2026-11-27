@@ -170,8 +170,13 @@ class FileWatcher:
                             self._schedule_debounce(path)
                     elif is_appimage(path):
                         self._schedule_debounce(path)
-            except (OSError, asyncio.CancelledError):
-                break
+            except asyncio.CancelledError:
+                raise
+            except OSError:
+                if not self._running:
+                    break
+                logger.exception('inotify read failed; watcher stopping')
+                raise
 
     def _read_inotify_events(self) -> list[tuple[Path, str]]:
         assert self._inotify is not None
