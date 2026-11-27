@@ -59,7 +59,8 @@
   done: 184f5d0 — 65 passed
 - [x] 5.2 log callback exceptions
   done: 108c29d — 66 passed
-- [ ] 5.3 serialize wizards + dedupe
+- [x] 5.3 serialize wizards + dedupe
+  done: d3b7351 — 67 passed
 - [ ] 5.4 start watching before startup scan; no blocking sleep on loop
 - [ ] 5.5 (optional) inotify batching latency
 
