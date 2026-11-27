@@ -21,7 +21,8 @@
   done: 6d22d6d — 42 passed
 
 ## Phase 2 — detection & desktop files
-- [ ] 2.1 AppImage magic detection
+- [x] 2.1 AppImage magic detection
+  done: 67a5fa6 — 44 passed
 - [ ] 2.2 remove broken file_lock
 - [ ] 2.3 find_desktop_file prefers top level
 - [ ] 2.4 DesktopFile strict=False + utf-8
