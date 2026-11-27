@@ -6,7 +6,6 @@
 
 ## Phase 0 — setup
 - [x] 0.1 venv + baseline
-  done: baseline — 37 passed
 - [ ] 0.2 repo cleanup
 - [ ] 0.3 pyproject tidy
 

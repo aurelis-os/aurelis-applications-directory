@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.so
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
@@ -25,7 +26,8 @@ dist/
 .idea/
 *.swp
 *.swo
-.kilo
+.kilo/
+.kilocode/
 
 # OS
 .DS_Store
