@@ -67,7 +67,8 @@
   done: 3b8af59 — 69 passed
 
 ## Phase 6 — packaging
-- [ ] 6.1 service unit as package data + --install-service
+- [x] 6.1 service unit as package data + --install-service
+  done: 44418ec — 70 passed
 - [ ] 6.2 Makefile + install.sh + uninstall.sh
 - [ ] 6.3 display environment check
 
