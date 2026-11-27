@@ -6,7 +6,9 @@
 
 ## Phase 0 — setup
 - [x] 0.1 venv + baseline
-- [ ] 0.2 repo cleanup
+  done: baseline — 37 passed
+- [x] 0.2 repo cleanup
+  done: 871ff0e — 37 passed
 - [ ] 0.3 pyproject tidy
 
 ## Phase 1 — data safety
