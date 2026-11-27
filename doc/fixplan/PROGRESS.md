@@ -37,7 +37,8 @@
   done: 86700e8 — 49 passed
 - [x] 3.2 find manifest by link / by desktop path
   done: c124340 — 51 passed
-- [ ] 3.3 daemon uses link lookup; cancel restores exact link
+- [x] 3.3 daemon uses link lookup; cancel restores exact link
+  done: d912cb7 — 54 passed
 - [ ] 3.4 update_lock gets expiry
 - [ ] 3.5 update flow: install first, remove old after
 - [ ] 3.6 wizard uses new lookups; remove duplicate finder
