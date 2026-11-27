@@ -34,6 +34,7 @@
 
 ## Phase 3 — manifest identity & update flow
 - [ ] 3.1 manifest gets id + helpers
+  BLOCKED: dirty tree (.gitignore modified)
 - [ ] 3.2 find manifest by link / by desktop path
 - [ ] 3.3 daemon uses link lookup; cancel restores exact link
 - [ ] 3.4 update_lock gets expiry
