@@ -29,7 +29,8 @@
   done: cf66ae9 — 45 passed
 - [x] 2.4 DesktopFile strict=False + utf-8
   done: 2261fae — 46 passed
-- [ ] 2.5 keep Exec arguments, drop TryExec
+- [x] 2.5 keep Exec arguments, drop TryExec
+  done: 5c6af0e — 48 passed
 
 ## Phase 3 — manifest identity & update flow
 - [ ] 3.1 manifest gets id + helpers
