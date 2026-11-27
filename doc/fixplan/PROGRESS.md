@@ -33,8 +33,8 @@
   done: 5c6af0e — 48 passed
 
 ## Phase 3 — manifest identity & update flow
-- [ ] 3.1 manifest gets id + helpers
-  BLOCKED: dirty tree (.gitignore modified)
+- [x] 3.1 manifest gets id + helpers
+  done: 86700e8 — 49 passed
 - [ ] 3.2 find manifest by link / by desktop path
 - [ ] 3.3 daemon uses link lookup; cancel restores exact link
 - [ ] 3.4 update_lock gets expiry
