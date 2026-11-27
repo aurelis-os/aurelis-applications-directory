@@ -49,7 +49,8 @@
 ## Phase 4 — install robustness
 - [x] 4.1 rollback on failure
   done: c9f1254 — 61 passed
-- [ ] 4.2 no QThread.terminate; cancel disabled while working
+- [x] 4.2 no QThread.terminate; cancel disabled while working
+  done: 6cffdef — 61 passed
 - [ ] 4.3 seen-store: no re-prompt after restart
 
 ## Phase 5 — watcher & daemon
