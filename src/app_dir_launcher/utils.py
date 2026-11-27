@@ -1,6 +1,5 @@
 """Shared utilities for app-dir-launcher."""
 
-import fcntl
 import json
 import logging
 import os
@@ -8,7 +7,6 @@ import shutil
 import subprocess
 import tempfile
 import time
-from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -73,23 +71,6 @@ def wait_for_stable_size(
 def ensure_dirs(paths: list[Path]) -> None:
     for path in paths:
         path.mkdir(parents=True, exist_ok=True)
-
-
-@contextmanager
-def file_lock(lock_path: Path):
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield True
-    except BlockingIOError:
-        yield False
-    finally:
-        os.close(fd)
-        try:
-            lock_path.unlink()
-        except OSError:
-            pass
 
 
 def run_cmd(
