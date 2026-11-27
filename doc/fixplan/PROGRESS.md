@@ -85,6 +85,7 @@
   done: 39c4025 — 76 passed
 
 ## Phase 8 — docs & cleanup
-- [ ] 8.1 docs match code
+- [x] 8.1 docs match code
+  done: 24fe129 — 76 passed
 - [ ] 8.2 test gaps
 
