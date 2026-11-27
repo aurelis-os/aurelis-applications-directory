@@ -702,18 +702,11 @@ class InstallWizard(BaseWizard):
         # Progress page is always the last page
         self.set_page(self.stack.count() - 1)
 
-        cancel_btn = QPushButton('Cancel')
-        cancel_btn.clicked.connect(self._cancel_install)
-        self.set_buttons([cancel_btn])
+        busy_btn = QPushButton('Working…')
+        busy_btn.setEnabled(False)
+        self.set_buttons([busy_btn])
         self._lock_existing_links()
         self._start_install()
-
-    def _cancel_install(self):
-        if self._install_thread and self._install_thread.isRunning():
-            self._install_thread.terminate()
-            self._install_thread.wait(1000)
-        self._release_update_lock()
-        sys.exit(1)
 
     def _start_install(self):
         self._install_thread = QThread()
@@ -819,16 +812,10 @@ class UninstallWizard(BaseWizard):
             self.progress_page.panels.icon_label.setPixmap(icon_px)
         self.set_page(1)
 
-        cancel_btn = QPushButton('Cancel')
-        cancel_btn.clicked.connect(self._cancel_uninstall)
-        self.set_buttons([cancel_btn])
+        busy_btn = QPushButton('Working…')
+        busy_btn.setEnabled(False)
+        self.set_buttons([busy_btn])
         self._start_uninstall()
-
-    def _cancel_uninstall(self):
-        if self._uninstall_thread and self._uninstall_thread.isRunning():
-            self._uninstall_thread.terminate()
-            self._uninstall_thread.wait(1000)
-        sys.exit(1)
 
     def _start_uninstall(self):
         self._uninstall_thread = QThread()
