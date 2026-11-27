@@ -96,3 +96,15 @@ async def test_events_are_serialized(config: Config):
 
     await asyncio.gather(*(daemon._handle_event(f, 'created') for f in files))
     assert max_running == 1
+
+
+async def test_no_display_does_not_mark_seen(config: Config, monkeypatch):
+    from app_dir_launcher import seen
+
+    monkeypatch.delenv('DISPLAY', raising=False)
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+    f = config.watch_dir / 'a.AppImage'
+    f.write_text('x')
+    daemon = Daemon(config, test_mode=True)
+    await daemon._handle_event(f, 'created')
+    assert seen.is_seen(f) is False

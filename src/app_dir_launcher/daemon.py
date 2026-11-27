@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import signal
 import sys
 from pathlib import Path
@@ -29,6 +30,10 @@ class Daemon:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._wizard_lock = asyncio.Lock()
         self._in_flight: set[Path] = set()
+
+    @staticmethod
+    def _has_display() -> bool:
+        return bool(os.environ.get('WAYLAND_DISPLAY') or os.environ.get('DISPLAY'))
 
     async def start(self) -> None:
         if not self._lock.acquire():
@@ -90,8 +95,8 @@ class Daemon:
                 logger.debug('Already handled, not offering again: %s', path)
                 return
             logger.info('Detected new AppImage: %s', path)
-            await self._spawn_install_wizard(path)
-            seen.mark_seen(path)
+            if await self._spawn_install_wizard(path):
+                seen.mark_seen(path)
         elif event_type == 'deleted':
             from . import update_lock
 
@@ -109,8 +114,16 @@ class Daemon:
             else:
                 logger.error('Desktop file not found: %s', desktop_path)
 
-    async def _spawn_install_wizard(self, appimage_path: Path) -> None:
+    async def _spawn_install_wizard(self, appimage_path: Path) -> bool:
         """Spawn the install wizard as a subprocess and handle exit codes."""
+        if not self._has_display():
+            logger.error(
+                'No DISPLAY or WAYLAND_DISPLAY in the service environment; cannot show the '
+                'install wizard for %s. Run: systemctl --user import-environment DISPLAY '
+                'WAYLAND_DISPLAY XAUTHORITY',
+                appimage_path,
+            )
+            return False
         cmd = [
             sys.executable,
             '-m',
@@ -134,13 +147,23 @@ class Daemon:
                 logger.error(
                     'Install wizard exited with unknown code %d for %s', returncode, appimage_path
                 )
+            return True
         except Exception as e:
             logger.error('Failed to spawn install wizard for %s: %s', appimage_path, e)
+            return False
 
     async def _spawn_uninstall_wizard(
         self, desktop_path: Path, original_symlink: Path | None = None
     ) -> None:
         """Spawn the uninstall wizard as a subprocess and handle exit codes."""
+        if not self._has_display():
+            logger.error(
+                'No DISPLAY or WAYLAND_DISPLAY in the service environment; cannot show the '
+                'uninstall wizard for %s. Run: systemctl --user import-environment DISPLAY '
+                'WAYLAND_DISPLAY XAUTHORITY',
+                desktop_path,
+            )
+            return
         cmd = [
             sys.executable,
             '-m',
