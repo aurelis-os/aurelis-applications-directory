@@ -55,7 +55,8 @@
   done: a6ad392 — 65 passed
 
 ## Phase 5 — watcher & daemon
-- [ ] 5.1 watcher failure is not silent
+- [x] 5.1 watcher failure is not silent
+  done: 184f5d0 — 65 passed
 - [ ] 5.2 log callback exceptions
 - [ ] 5.3 serialize wizards + dedupe
 - [ ] 5.4 start watching before startup scan; no blocking sleep on loop
