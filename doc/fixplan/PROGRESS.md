@@ -63,7 +63,8 @@
   done: d3b7351 — 67 passed
 - [x] 5.4 start watching before startup scan; no blocking sleep on loop
   done: bac2f68 — 68 passed
-- [ ] 5.5 (optional) inotify batching latency
+- [x] 5.5 (optional) inotify batching latency
+  done: 3b8af59 — 69 passed
 
 ## Phase 6 — packaging
 - [ ] 6.1 service unit as package data + --install-service
