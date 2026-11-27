@@ -21,9 +21,12 @@ def setup_logging(test_mode: bool = False) -> None:
 
 def install_service() -> int:
     import subprocess
+    from importlib.resources import files
 
     service_content = (
-        Path(__file__).parent.parent.parent.joinpath('systemd/app-dir-launcher.service').read_text()
+        files('app_dir_launcher')
+        .joinpath('data/app-dir-launcher.service')
+        .read_text(encoding='utf-8')
     )
     service_dir = Path.home() / '.config' / 'systemd' / 'user'
     service_dir.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,15 @@
+[Unit]
+Description=App Dir Launcher - installs AppImages dropped into ~/Applications
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/app-dir-launcher
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target
