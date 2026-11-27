@@ -27,7 +27,8 @@
   done: f1a395c — 44 passed
 - [x] 2.3 find_desktop_file prefers top level
   done: cf66ae9 — 45 passed
-- [ ] 2.4 DesktopFile strict=False + utf-8
+- [x] 2.4 DesktopFile strict=False + utf-8
+  done: 2261fae — 46 passed
 - [ ] 2.5 keep Exec arguments, drop TryExec
 
 ## Phase 3 — manifest identity & update flow
