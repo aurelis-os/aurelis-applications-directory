@@ -57,7 +57,8 @@
 ## Phase 5 — watcher & daemon
 - [x] 5.1 watcher failure is not silent
   done: 184f5d0 — 65 passed
-- [ ] 5.2 log callback exceptions
+- [x] 5.2 log callback exceptions
+  done: 108c29d — 66 passed
 - [ ] 5.3 serialize wizards + dedupe
 - [ ] 5.4 start watching before startup scan; no blocking sleep on loop
 - [ ] 5.5 (optional) inotify batching latency
