@@ -77,7 +77,8 @@
 ## Phase 7 — security hardening
 - [x] 7.1 prefs keyed by content
   done: adfbe41 — 73 passed
-- [ ] 7.2 mktemp removal
+- [x] 7.2 mktemp removal
+  done: 3c939c6 — 73 passed
 - [ ] 7.3 extract without executing (extract.py)
 - [ ] 7.4 use extract.py everywhere; no chmod before confirmation
 
