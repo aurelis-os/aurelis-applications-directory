@@ -1,0 +1,21 @@
+[Unit]
+Description=App Dir Launcher - Monitors ~/Applications for AppImages
+After=graphical-session.target
+Wants=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/app-dir-launcher
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/appimages %h/.local/share/applications %h/Applications %h/.local/state/applications-directory-launcher %h/.config/applications-directory-launcher
+
+[Install]
+WantedBy=default.target
