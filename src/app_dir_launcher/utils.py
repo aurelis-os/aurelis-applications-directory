@@ -19,23 +19,21 @@ logger = logging.getLogger(__name__)
 def is_appimage(file_path: Path) -> bool:
     """Check if a file is an AppImage.
 
-    Checks for .appimage extension or executable with AppImage magic bytes.
+    True for a `.appimage` extension (any case), or for an ELF file whose bytes 8..10 are
+    `AI` followed by type 1 or 2 (the AppImage magic).
     """
     if file_path.suffix.lower() == '.appimage':
         return True
 
-    if not file_path.is_file():
-        return False
-
-    if not os.access(file_path, os.X_OK):
-        return False
-
     try:
+        if not file_path.is_file():
+            return False
         with open(file_path, 'rb') as f:
-            magic = f.read(4)
-            return magic == b'AI\x02\x00'
+            head = f.read(11)
     except OSError:
         return False
+
+    return len(head) == 11 and head[:4] == b'\x7fELF' and head[8:10] == b'AI' and head[10] in (1, 2)
 
 
 def wait_for_stable_size(

@@ -6,6 +6,7 @@ from app_dir_launcher.utils import (
     atomic_write,
     find_desktop_file,
     get_file_mtime_iso,
+    is_appimage,
     is_within,
     read_json,
     safe_rmtree,
@@ -99,3 +100,19 @@ def test_is_within(tmp_path: Path):
     link = root / 'link'
     link.symlink_to(outside)
     assert is_within(link, [root]) is True  # the link lives inside root
+
+
+def test_is_appimage_magic_without_extension(tmp_path: Path):
+    f = tmp_path / 'noext'
+    f.write_bytes(b'\x7fELF\x02\x01\x01\x00AI\x02' + b'\x00' * 64)
+    assert is_appimage(f) is True
+
+
+def test_is_appimage_rejects_plain_elf_and_text(tmp_path: Path):
+    elf = tmp_path / 'plain'
+    elf.write_bytes(b'\x7fELF\x02\x01\x01\x00' + b'\x00' * 64)
+    text = tmp_path / 'text'
+    text.write_text('hello')
+    assert is_appimage(elf) is False
+    assert is_appimage(text) is False
+    assert is_appimage(tmp_path / 'missing') is False
