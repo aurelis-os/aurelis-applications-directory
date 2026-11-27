@@ -59,3 +59,15 @@ def test_cancel_recreates_exact_link(config: Config):
     link = config.watch_dir / 'Foo v1.0'
     daemon._recreate_uninstall_symlink(link, desktop)
     assert link.is_symlink() and link.resolve() == desktop.resolve()
+
+
+async def test_created_event_not_repeated_for_seen_file(config: Config):
+    f = config.watch_dir / 'a.AppImage'
+    f.write_text('x')
+    daemon = Daemon(config, test_mode=True)
+    daemon._spawn_install_wizard = AsyncMock()
+
+    await daemon._handle_event(f, 'created')
+    await daemon._handle_event(f, 'created')
+
+    assert daemon._spawn_install_wizard.await_count == 1

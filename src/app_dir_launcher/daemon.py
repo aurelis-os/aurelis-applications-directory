@@ -6,6 +6,7 @@ import signal
 import sys
 from pathlib import Path
 
+from . import seen
 from .config import Config
 from .installer import AppImageInstaller
 from .operations import cleanup_extract_dirs
@@ -63,8 +64,14 @@ class Daemon:
 
     async def _handle_event(self, path: Path, event_type: str) -> None:
         if event_type == 'created':
+            if not path.exists():
+                return
+            if seen.is_seen(path):
+                logger.debug('Already handled, not offering again: %s', path)
+                return
             logger.info('Detected new AppImage: %s', path)
             await self._spawn_install_wizard(path)
+            seen.mark_seen(path)
         elif event_type == 'deleted':
             from . import update_lock
 
