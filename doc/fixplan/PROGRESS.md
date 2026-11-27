@@ -25,7 +25,8 @@
   done: 67a5fa6 — 44 passed
 - [x] 2.2 remove broken file_lock
   done: f1a395c — 44 passed
-- [ ] 2.3 find_desktop_file prefers top level
+- [x] 2.3 find_desktop_file prefers top level
+  done: cf66ae9 — 45 passed
 - [ ] 2.4 DesktopFile strict=False + utf-8
 - [ ] 2.5 keep Exec arguments, drop TryExec
 
