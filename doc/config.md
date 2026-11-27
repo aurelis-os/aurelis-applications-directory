@@ -2,7 +2,7 @@
 
 ## Config File
 
-Location: `~/.config/app-dir-launcher/config.toml`
+Location: `~/.config/applications-directory-launcher/config.toml`
 
 All options are optional. Defaults shown below.
 
@@ -39,7 +39,7 @@ debounce_seconds = 5
 
 ## Ignore File
 
-Location: `~/.config/app-dir-launcher/ignore`
+Location: `~/.config/applications-directory-launcher/ignore`
 
 One glob pattern per line. Lines starting with `#` are comments. Empty lines are ignored.
 
@@ -77,10 +77,10 @@ OldApp-1.0.0.AppImage
 ## XDG Compliance
 
 All paths follow XDG Base Directory Specification:
-- Config: `$XDG_CONFIG_HOME/app-dir-launcher/` (default `~/.config/app-dir-launcher/`)
+- Config: `$XDG_CONFIG_HOME/applications-directory-launcher/` (default `~/.config/applications-directory-launcher/`)
 - Data: `$XDG_DATA_HOME/appimages/` (default `~/.local/share/appimages/`)
 - Applications: `$XDG_DATA_HOME/applications/` (default `~/.local/share/applications/`)
-- State: `$XDG_STATE_HOME/app-dir-launcher/` (default `~/.local/state/app-dir-launcher/`)
+- State: `$XDG_STATE_HOME/applications-directory-launcher/` (default `~/.local/state/applications-directory-launcher/`)
 
 ## Systemd Service Configuration
 
@@ -127,8 +127,8 @@ test/home/
 │       ├── applications/
 │       └── appimages/
 ├── .config/
-│   └── app-dir-launcher/
+│   └── applications-directory-launcher/
 └── .local/
     └── state/
-        └── app-dir-launcher/
+        └── applications-directory-launcher/
 ```

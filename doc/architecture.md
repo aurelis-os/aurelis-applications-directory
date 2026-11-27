@@ -57,7 +57,7 @@ App Dir Launcher is a Python daemon that monitors a directory (`~/Applications` 
 ## Key Classes
 
 ### Daemon (`daemon.py`)
-- Main entry point, single-instance lock via file lock
+- Main entry point, single-instance lock via abstract Unix socket
 - Signal handling (SIGTERM, SIGINT) for clean shutdown
 - Coordinates watcher, installer, uninstaller
 
@@ -85,13 +85,13 @@ App Dir Launcher is a Python daemon that monitors a directory (`~/Applications` 
 - Validates with `desktop-file-validate` if available
 
 ### Config (`config.py`)
-- TOML config at `~/.config/app-dir-launcher/config.toml`
-- Ignore patterns at `~/.config/app-dir-launcher/ignore` (glob, `#` comments)
+- TOML config at `~/.config/applications-directory-launcher/config.toml`
+- Ignore patterns at `~/.config/applications-directory-launcher/ignore` (glob, `#` comments)
 - XDG-compliant paths
 
-## File Lock
+## Single-Instance Lock
 
-Single-instance enforcement via file lock at `~/.local/state/app-dir-launcher/lock` using `fcntl.flock()`.
+Single-instance enforcement via abstract Unix socket. The socket name is derived from the config directory path.
 
 ## Manifest Format
 
@@ -122,8 +122,8 @@ User service at `~/.config/systemd/user/app-dir-launcher.service`:
 
 ## Error Handling
 
-- Atomic operations: extract to temp, rename on success
+- Extract to a temp dir inside the install dir, move to `~/.local/share/appimages/<NAME>-<VERSION>/`, rename the `.desktop` to `<NAME>-<VERSION>.desktop`, rewrite `Exec` (program replaced by the absolute `AppRun`, arguments and `%U`-style field codes kept), `Icon` (absolute path), remove `TryExec`, create a symlink in `~/.local/share/applications/<NAME>-<VERSION>.desktop` and a symlink in `~/Applications/<NAME>` (no `.desktop` extension; `<NAME> - <VERSION>` if the name is taken), write `<NAME>-<VERSION>.manifest`, then dispose of the original AppImage: delete (default), move to `~/Applications/Pool`, or leave in place. Any failure rolls everything created back and keeps the AppImage.
 - Disk space check before extraction
 - Graceful fallback for missing `notify-send` and `desktop-file-validate`
 - Debouncing prevents race conditions on file creation/deletion
-- File lock released on crash via `try/finally`
+- Single-instance lock released on crash

@@ -62,7 +62,7 @@ This runs the daemon in test mode using `test/home` as `$HOME`.
 
 ## Configuration
 
-### Config File: `~/.config/app-dir-launcher/config.toml`
+### Config File: `~/.config/applications-directory-launcher/config.toml`
 
 ```toml
 # Directory to watch for AppImage files (default: ~/Applications)
@@ -81,7 +81,7 @@ poll_interval = 30
 debounce_seconds = 2
 ```
 
-### Ignore File: `~/.config/app-dir-launcher/ignore`
+### Ignore File: `~/.config/applications-directory-launcher/ignore`
 
 One glob pattern per line. Lines starting with `#` are comments.
 
@@ -165,7 +165,7 @@ journalctl --user -u app-dir-launcher.service -f
 
 ### AppImage not installing
 
-1. Check if the file matches ignore patterns in `~/.config/app-dir-launcher/ignore`
+1. Check if the file matches ignore patterns in `~/.config/applications-directory-launcher/ignore`
 2. Ensure the file has `.AppImage` extension
 3. Check logs: `journalctl --user -u app-dir-launcher.service -f`
 

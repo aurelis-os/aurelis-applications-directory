@@ -25,13 +25,8 @@ journalctl --user -u app-dir-launcher.service -f
    - Requires Python 3.11+
    - Check with `python --version`
 
-3. **Permission denied on lock file**
-   ```bash
-   rm ~/.local/state/app-dir-launcher/lock
-   ```
-
-4. **Another instance running**
-   - The daemon uses a file lock at `~/.local/state/app-dir-launcher/lock`
+3. **Another instance running**
+   - The daemon uses an abstract Unix socket for single-instance enforcement
    - Only one instance can run at a time
 
 ## AppImage Not Installing
@@ -39,7 +34,7 @@ journalctl --user -u app-dir-launcher.service -f
 ### Check Ignore Patterns
 
 ```bash
-cat ~/.config/app-dir-launcher/ignore
+cat ~/.config/applications-directory-launcher/ignore
 ```
 
 Patterns matching the filename will cause the file to be ignored.
@@ -163,17 +158,17 @@ inotify unavailable, falling back to polling
 
 ### Increase Inotify Limits
 
-If watching many files, increase kernel limits:
+If watching many files, increase kernel limits (requires root):
 
 ```bash
 # Temporary
 sysctl fs.inotify.max_user_watches=524288
 sysctl fs.inotify.max_user_instances=512
 
-# Permanent
-echo "fs.inotify.max_user_watches=524288" | sudo tee /etc/sysctl.d/99-inotify.conf
-echo "fs.inotify.max_user_instances=512" | sudo tee -a /etc/sysctl.d/99-inotify.conf
-sudo sysctl --system
+# Permanent (run as root)
+echo "fs.inotify.max_user_watches=524288" > /etc/sysctl.d/99-inotify.conf
+echo "fs.inotify.max_user_instances=512" >> /etc/sysctl.d/99-inotify.conf
+sysctl --system
 ```
 
 ## AppImage Extraction Issues
@@ -189,15 +184,15 @@ cd /tmp
 
 ### FUSE Issues
 
-AppImages use FUSE. Ensure FUSE is installed and user is in `fuse` group:
+AppImages use FUSE. Ensure FUSE is installed and user is in `fuse` group (requires root):
 
 ```bash
 # Debian/Ubuntu
-sudo apt install fuse
-sudo usermod -a -G fuse $USER
+apt install fuse
+usermod -a -G fuse $USER
 
 # Arch
-sudo pacman -S fuse2
+pacman -S fuse2
 ```
 
 Then log out and back in.
