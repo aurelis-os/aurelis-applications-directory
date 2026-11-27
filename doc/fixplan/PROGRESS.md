@@ -41,7 +41,8 @@
   done: d912cb7 — 54 passed
 - [x] 3.4 update_lock gets expiry
   done: 942c0c7 — 57 passed
-- [ ] 3.5 update flow: install first, remove old after
+- [x] 3.5 update flow: install first, remove old after
+  done: 7f63403 — 60 passed
 - [ ] 3.6 wizard uses new lookups; remove duplicate finder
 
 ## Phase 4 — install robustness
