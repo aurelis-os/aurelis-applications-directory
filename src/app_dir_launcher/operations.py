@@ -388,55 +388,45 @@ class UninstallOperations:
         desktop_path: Path,
         progress_callback: ProgressCallback | None = None,
     ) -> tuple[bool, dict[str, Any] | None]:
-        safe_name = ''.join(c if c.isalnum() or c in ' -_' else '_' for c in name).strip()
+        """Fallback when no manifest exists.
 
+        Only paths that can be computed exactly from Name + X-AppImage-Version are removed.
+        Nothing is found with glob patterns, so other applications are never touched.
+        """
         if progress_callback:
             progress_callback('Cleaning up', 0.0)
 
-        from .utils import read_json
-
-        for manifest_path in self.config.install_dir.glob(f'{safe_name}-*.manifest'):
-            try:
-                manifest = read_json(manifest_path)
-                return self._uninstall_from_manifest(manifest, desktop_path, progress_callback)
-            except Exception:
-                continue
-
-        if progress_callback:
-            progress_callback('Cleaning up', 0.3)
-
-        for installed_dir in self.config.install_dir.glob(f'{safe_name}-*'):
-            if installed_dir.is_dir():
+        version = DesktopFile.parse(desktop_path).get_version() or ''
+        if version:
+            final_name = f'{sanitize_name(name)}-{sanitize_version(version)}'
+            roots = self._allowed_roots()
+            candidates = [
+                self.config.install_dir / final_name,
+                self.config.install_dir / f'{final_name}.manifest',
+                self.config.desktop_dir / f'{final_name}.desktop',
+            ]
+            for candidate in candidates:
+                if not (candidate.exists() or candidate.is_symlink()):
+                    continue
+                if not is_within(candidate, roots):
+                    continue
                 try:
-                    safe_rmtree(installed_dir)
+                    safe_rmtree(candidate)
                 except Exception as e:
-                    logger.warning('Failed to remove %s: %s', installed_dir, e)
+                    logger.warning('Failed to remove %s: %s', candidate, e)
+        else:
+            logger.warning('No manifest and no version for %s: removing only its launcher', name)
 
         if progress_callback:
             progress_callback('Cleaning up', 0.6)
 
-        for desktop_link in self.config.desktop_dir.glob(f'{safe_name}-*.desktop'):
-            try:
-                desktop_link.unlink(missing_ok=True)
-            except Exception:
-                pass
-
-        for apps_link in self.config.watch_dir.glob(f'{safe_name}*'):
-            try:
-                apps_link.unlink(missing_ok=True)
-            except Exception:
-                pass
-
-        if progress_callback:
-            progress_callback('Cleaning up', 0.9)
-
         try:
             desktop_path.unlink(missing_ok=True)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning('Failed to remove desktop file %s: %s', desktop_path, e)
 
         if progress_callback:
             progress_callback('Cleaning up', 1.0)
 
         logger.info('Manual uninstall completed for %s', name)
-        return True, {'name': name, 'version': 'Unknown'}
+        return True, {'name': name, 'version': version or 'Unknown'}

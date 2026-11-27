@@ -144,3 +144,26 @@ Icon=/path/to/icon.png
         assert result is True
 
     assert victim.exists()
+
+
+async def test_manual_uninstall_does_not_touch_other_apps(mock_config: Config):
+    uninstaller = AppImageUninstaller(mock_config)
+
+    other_dir = mock_config.install_dir / 'Foo-Bar-2.0'
+    other_dir.mkdir()
+    (other_dir / 'data').write_text('keep me')
+    pending = mock_config.watch_dir / 'Foo-2.0.AppImage'
+    pending.write_text('pending download')
+    sibling = mock_config.watch_dir / 'Foo Studio'
+    sibling.write_text('other app launcher')
+
+    desktop_path = mock_config.watch_dir / 'Foo.desktop'
+    desktop_path.write_text('[Desktop Entry]\nType=Application\nName=Foo\nX-AppImage-Version=1.0\n')
+
+    with patch('app_dir_launcher.uninstaller.notify'):
+        assert await uninstaller.uninstall(desktop_path) is True
+
+    assert (other_dir / 'data').exists()
+    assert pending.exists()
+    assert sibling.exists()
+    assert not desktop_path.exists()
