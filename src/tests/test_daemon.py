@@ -108,3 +108,70 @@ async def test_no_display_does_not_mark_seen(config: Config, monkeypatch):
     daemon = Daemon(config, test_mode=True)
     await daemon._handle_event(f, 'created')
     assert seen.is_seen(f) is False
+
+
+async def test_deleted_locked_link_is_ignored(config: Config):
+    """Test that daemon ignores deletion event for a locked link."""
+    from app_dir_launcher import update_lock
+
+    # Install a fake app with link name 'Foo'
+    _install_fake(config, 'Foo-1.0', 'Foo')
+    
+    # Lock the name 'Foo'
+    update_lock.lock('Foo')
+    
+    # Create daemon with mocked _spawn_uninstall_wizard
+    daemon = Daemon(config, test_mode=True)
+    daemon._spawn_uninstall_wizard = AsyncMock()
+    
+    # Trigger deletion event for 'Foo'
+    await daemon._handle_event(config.watch_dir / 'Foo', 'deleted')
+    
+    # Assert _spawn_uninstall_wizard was NOT called
+    daemon._spawn_uninstall_wizard.assert_not_awaited()
+    
+    # Unlock the name
+    update_lock.unlock('Foo')
+    
+    # Trigger deletion event again
+    await daemon._handle_event(config.watch_dir / 'Foo', 'deleted')
+    
+    # Assert _spawn_uninstall_wizard WAS called (proving the lock was effective)
+    daemon._spawn_uninstall_wizard.assert_awaited_once()
+
+
+async def test_update_keep_old_does_not_trigger_uninstall(config: Config):
+    """Integration test: updating with keep-old-version doesn't trigger uninstall."""
+    from app_dir_launcher import update_lock
+    from app_dir_launcher.operations import InstallOperations
+
+    # Install fake app Foo-1.0 with link name 'Foo'
+    desktop = _install_fake(config, 'Foo-1.0', 'Foo')
+    link = config.watch_dir / 'Foo'
+    link.symlink_to(desktop)
+    
+    # Read the manifest
+    manifest_path = config.install_dir / 'Foo-1.0.manifest'
+    manifest = json.loads(manifest_path.read_text())
+    
+    # Create daemon with mocked _spawn_uninstall_wizard
+    daemon = Daemon(config, test_mode=True)
+    daemon._spawn_uninstall_wizard = AsyncMock()
+    
+    # Simulate update: use InstallOperations.rename_watch_dir_link (simulating the "keep old" action)
+    ops = InstallOperations(config)
+    ops.rename_watch_dir_link(manifest)
+    
+    # Verify the link was renamed from 'Foo' to 'Foo v1.0'
+    assert not link.exists()
+    new_link = config.watch_dir / 'Foo v1.0'
+    assert new_link.is_symlink()
+    
+    # Trigger deletion event for 'Foo' (the old link name)
+    await daemon._handle_event(link, 'deleted')
+    
+    # Assert _spawn_uninstall_wizard was NOT called
+    daemon._spawn_uninstall_wizard.assert_not_awaited()
+    
+    # Verify the lock is still active (proving the lock refresh worked)
+    assert update_lock.is_locked('Foo') is True

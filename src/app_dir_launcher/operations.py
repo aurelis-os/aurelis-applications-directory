@@ -288,6 +288,8 @@ class InstallOperations:
 
     def rename_watch_dir_link(self, manifest: dict[str, Any]) -> None:
         """Rename the ~/Applications link of an existing install to '<NAME> v<VERSION>'."""
+        from . import update_lock
+
         entries = manifest.get('entries', [])
         link_entry = next(
             (
@@ -310,6 +312,9 @@ class InstallOperations:
         if new_path.exists() or new_path.is_symlink():
             logger.warning('Cannot rename %s: %s already exists', old_path, new_path)
             return
+        # Refresh the lock on the old name to extend TTL across the rename event processing
+        update_lock.lock(old_path.name)
+        logger.debug('Refreshed update lock for %s before rename', old_path.name)
         old_path.rename(new_path)
         link_entry['path'] = str(new_path)
         if 'watch_link' in manifest:
