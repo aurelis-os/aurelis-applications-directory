@@ -73,21 +73,21 @@ Comment=A test application
 async def test_install_success(mock_config: Config, mock_appimage: Path):
     installer = AppImageInstaller(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
                 with patch('app_dir_launcher.installer.notify') as mock_notify:
 
-                    def run_cmd_side_effect(cmd, cwd, check):
-                        target = Path(cwd) / 'squashfs-root'
+                    def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                        target = Path(dest_parent) / 'squashfs-root'
                         if target.exists():
                             shutil.rmtree(target)
                         create_extracted_structure(target)
-                        return MagicMock(returncode=0)
+                        return target
 
-                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_extract.side_effect = extract_side_effect
                     mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                     result = await installer.install(mock_appimage)
@@ -99,10 +99,10 @@ async def test_install_success(mock_config: Config, mock_appimage: Path):
 async def test_install_no_desktop_file(mock_config: Config, mock_appimage: Path):
     installer = AppImageInstaller(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file', return_value=None):
             with patch('app_dir_launcher.installer.notify') as mock_notify:
-                mock_run_cmd.return_value = MagicMock(returncode=0)
+                mock_extract.return_value = MagicMock()
 
                 result = await installer.install(mock_appimage)
 
@@ -117,24 +117,24 @@ async def test_install_already_exists(mock_config: Config, mock_appimage: Path):
     final_dir.mkdir(parents=True)
     (final_dir / 'TestApp-1.0.0.desktop').write_text('[Desktop Entry]\nName=TestApp\n')
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
                 with patch('app_dir_launcher.installer.notify') as mock_notify:
 
-                    def run_cmd_side_effect(cmd, cwd, check):
-                        target = Path(cwd) / 'squashfs-root'
+                    def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                        target = Path(dest_parent) / 'squashfs-root'
                         if target.exists():
                             shutil.rmtree(target)
                         target.mkdir()
                         (target / 'testapp.desktop').write_text(
                             '[Desktop Entry]\nName=TestApp\nVersion=1.0.0\nExec=AppRun\n'
                         )
-                        return MagicMock(returncode=0)
+                        return target
 
-                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_extract.side_effect = extract_side_effect
                     mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                     result = await installer.install(mock_appimage)
@@ -155,21 +155,21 @@ async def test_install_disk_space_check(mock_config: Config, mock_appimage: Path
 async def test_manifest_has_id_and_watch_link(mock_config: Config, mock_appimage: Path):
     installer = AppImageInstaller(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
                 with patch('app_dir_launcher.installer.notify') as mock_notify:
 
-                    def run_cmd_side_effect(cmd, cwd, check):
-                        target = Path(cwd) / 'squashfs-root'
+                    def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                        target = Path(dest_parent) / 'squashfs-root'
                         if target.exists():
                             shutil.rmtree(target)
                         create_extracted_structure(target)
-                        return MagicMock(returncode=0)
+                        return target
 
-                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_extract.side_effect = extract_side_effect
                     mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                     result = await installer.install(mock_appimage)
@@ -189,20 +189,20 @@ async def test_update_replace_removes_old_after_new_installed(
     # Install version 1.0.0 first
     ops = InstallOperations(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
 
-                def run_cmd_side_effect(cmd, cwd, check):
-                    target = Path(cwd) / 'squashfs-root'
+                def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                    target = Path(dest_parent) / 'squashfs-root'
                     if target.exists():
                         shutil.rmtree(target)
                     create_extracted_structure(target)
-                    return MagicMock(returncode=0)
+                    return target
 
-                mock_run_cmd.side_effect = run_cmd_side_effect
+                mock_extract.side_effect = extract_side_effect
                 mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                 result = ops.install(mock_appimage)
@@ -218,20 +218,20 @@ async def test_update_replace_removes_old_after_new_installed(
     appimage_v2.chmod(0o755)
 
     # Install version 2.0.0 with replace action
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
 
-                def run_cmd_side_effect_v2(cmd, cwd, check):
-                    target = Path(cwd) / 'squashfs-root'
+                def extract_side_effect_v2(appimage_path, dest_parent, allow_execute=False):
+                    target = Path(dest_parent) / 'squashfs-root'
                     if target.exists():
                         shutil.rmtree(target)
                     create_extracted_structure_v(target, '2.0.0')
-                    return MagicMock(returncode=0)
+                    return target
 
-                mock_run_cmd.side_effect = run_cmd_side_effect_v2
+                mock_extract.side_effect = extract_side_effect_v2
                 mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                 result = ops.install(appimage_v2, existing=old_manifest, existing_action='replace')
@@ -253,20 +253,20 @@ async def test_update_keep_renames_old_link(mock_config: Config, mock_appimage: 
     # Install version 1.0.0 first
     ops = InstallOperations(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
 
-                def run_cmd_side_effect(cmd, cwd, check):
-                    target = Path(cwd) / 'squashfs-root'
+                def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                    target = Path(dest_parent) / 'squashfs-root'
                     if target.exists():
                         shutil.rmtree(target)
                     create_extracted_structure(target)
-                    return MagicMock(returncode=0)
+                    return target
 
-                mock_run_cmd.side_effect = run_cmd_side_effect
+                mock_extract.side_effect = extract_side_effect
                 mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                 result = ops.install(mock_appimage)
@@ -282,20 +282,20 @@ async def test_update_keep_renames_old_link(mock_config: Config, mock_appimage: 
     appimage_v2.chmod(0o755)
 
     # Install version 2.0.0 with keep action
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
 
-                def run_cmd_side_effect_v2(cmd, cwd, check):
-                    target = Path(cwd) / 'squashfs-root'
+                def extract_side_effect_v2(appimage_path, dest_parent, allow_execute=False):
+                    target = Path(dest_parent) / 'squashfs-root'
                     if target.exists():
                         shutil.rmtree(target)
                     create_extracted_structure_v(target, '2.0.0')
-                    return MagicMock(returncode=0)
+                    return target
 
-                mock_run_cmd.side_effect = run_cmd_side_effect_v2
+                mock_extract.side_effect = extract_side_effect_v2
                 mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                 result = ops.install(appimage_v2, existing=old_manifest, existing_action='keep')
@@ -323,20 +323,20 @@ async def test_failed_new_install_keeps_old(mock_config: Config, mock_appimage: 
     # Install version 1.0.0 first
     ops = InstallOperations(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
 
-                def run_cmd_side_effect(cmd, cwd, check):
-                    target = Path(cwd) / 'squashfs-root'
+                def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                    target = Path(dest_parent) / 'squashfs-root'
                     if target.exists():
                         shutil.rmtree(target)
                     create_extracted_structure(target)
-                    return MagicMock(returncode=0)
+                    return target
 
-                mock_run_cmd.side_effect = run_cmd_side_effect
+                mock_extract.side_effect = extract_side_effect
                 mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                 result = ops.install(mock_appimage)
@@ -354,12 +354,12 @@ async def test_failed_new_install_keeps_old(mock_config: Config, mock_appimage: 
     appimage_bad.chmod(0o755)
 
     # Try to install with replace action, but the new AppImage has no .desktop
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file', return_value=None):
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
-                mock_run_cmd.return_value = MagicMock(returncode=0)
+                mock_extract.return_value = MagicMock()
 
                 result = ops.install(appimage_bad, existing=old_manifest, existing_action='replace')
                 assert result == (False, None)
@@ -377,18 +377,18 @@ async def test_failed_new_install_keeps_old(mock_config: Config, mock_appimage: 
 async def test_failed_install_rolls_back(mock_config: Config, mock_appimage: Path):
     ops = InstallOperations(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch('app_dir_launcher.operations.write_json', side_effect=OSError('disk full')):
 
-                def run_cmd_side_effect(cmd, cwd, check):
-                    target = Path(cwd) / 'squashfs-root'
+                def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                    target = Path(dest_parent) / 'squashfs-root'
                     if target.exists():
                         shutil.rmtree(target)
                     create_extracted_structure(target)
-                    return MagicMock(returncode=0)
+                    return target
 
-                mock_run_cmd.side_effect = run_cmd_side_effect
+                mock_extract.side_effect = extract_side_effect
                 mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                 result = ops.install(mock_appimage)

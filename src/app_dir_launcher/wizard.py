@@ -1,7 +1,6 @@
 """PyQt6 Wizard UI for AppImage install/uninstall."""
 
 import logging
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -24,6 +23,7 @@ from PyQt6.QtWidgets import (
 
 from .config import Config
 from .desktop import DesktopFile
+from .extract import ExtractError, extract_appimage
 from .operations import InstallOperations, UninstallOperations
 from .utils import (
     find_desktop_file,
@@ -296,14 +296,26 @@ class InfoPage(QWidget):
 
     def load_appimage(self, appimage_path: Path):
         self._appimage_path = appimage_path
-        from .utils import run_cmd
 
         with tempfile.TemporaryDirectory(prefix='info-extract-') as tmpdir:
             tmp_path = Path(tmpdir)
-            if not os.access(appimage_path, os.X_OK):
-                appimage_path.chmod(appimage_path.stat().st_mode | 0o111)
-            run_cmd([str(appimage_path), '--appimage-extract'], cwd=tmp_path, check=True)
-            extract_dir = tmp_path / 'squashfs-root'
+            try:
+                extract_dir = extract_appimage(appimage_path, tmp_path, allow_execute=False)
+            except ExtractError as e:
+                logger.warning('%s', e)
+                self._info = {
+                    'name': appimage_path.stem,
+                    'version': get_appimage_version_from_filename(appimage_path)
+                    or get_file_mtime_iso(appimage_path).split('T')[0],
+                    'generic_name': '',
+                    'comment': 'Details unavailable: install squashfs-tools to preview '
+                    'without running the file.',
+                    'icon_hint': None,
+                    'size_bytes': appimage_path.stat().st_size,
+                }
+                self._update_labels()
+                return
+
             appdir_link = extract_dir / 'AppDir'
             if appdir_link.is_symlink() and appdir_link.resolve().name == 'squashfs-root':
                 appdir_link.unlink()

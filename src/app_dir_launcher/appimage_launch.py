@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 
 from .config import Config
 from .desktop import DesktopFile
+from .extract import extract_appimage
 from .utils import atomic_write, find_desktop_file
 from .wizard import BaseWizard, InstallWizard, TwoPanel, _find_icon
 
@@ -91,10 +92,7 @@ def _extract_info(appimage_path: Path) -> tuple[dict[str, Any], Path | None]:
     try:
         with tempfile.TemporaryDirectory(prefix='launch-extract-') as tmpdir:
             tmp = Path(tmpdir)
-            subprocess.run(
-                [str(appimage_path), '--appimage-extract'], cwd=tmp, capture_output=True, check=True
-            )
-            extract_dir = tmp / 'squashfs-root'
+            extract_dir = extract_appimage(appimage_path, tmp, allow_execute=False)
             desktop_file = find_desktop_file(extract_dir)
             if desktop_file:
                 d = DesktopFile.parse(desktop_file)

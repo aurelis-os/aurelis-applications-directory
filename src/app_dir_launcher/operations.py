@@ -1,7 +1,6 @@
 """Shared install/uninstall operations for AppImage handling."""
 
 import logging
-import os
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -10,6 +9,7 @@ from typing import Any
 
 from .config import Config
 from .desktop import DesktopFile
+from .extract import extract_appimage
 from .utils import (
     check_disk_space,
     find_desktop_file,
@@ -17,7 +17,6 @@ from .utils import (
     get_file_mtime_iso,
     is_within,
     read_json,
-    run_cmd,
     safe_rmtree,
     sanitize_name,
     sanitize_version,
@@ -124,9 +123,7 @@ class InstallOperations:
         if progress_callback:
             progress_callback('Extract', 0.0)
 
-        if not os.access(appimage_path, os.X_OK):
-            appimage_path.chmod(appimage_path.stat().st_mode | 0o111)
-        run_cmd([str(appimage_path), '--appimage-extract'], cwd=tmp_path, check=True)
+        extract_appimage(appimage_path, tmp_path, allow_execute=True)
 
         if progress_callback:
             progress_callback('Extract', 0.25)

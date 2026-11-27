@@ -3,7 +3,7 @@
 import asyncio
 import shutil
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -60,21 +60,21 @@ async def test_full_install_uninstall_cycle(mock_config: Config, tmp_home: Path)
 
     installer = AppImageInstaller(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
                 with patch('app_dir_launcher.installer.notify'):
 
-                    def run_cmd_side_effect(cmd, cwd, check):
-                        target = Path(cwd) / 'squashfs-root'
+                    def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                        target = Path(dest_parent) / 'squashfs-root'
                         if target.exists():
                             shutil.rmtree(target)
                         create_extracted_structure(target, 'TestApp', '1.0.0')
-                        return MagicMock(returncode=0)
+                        return target
 
-                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_extract.side_effect = extract_side_effect
                     mock_find.side_effect = lambda p: p / 'testapp.desktop'
 
                     result = await installer.install(appimage)
@@ -111,25 +111,24 @@ async def test_concurrent_downloads(mock_config: Config, tmp_home: Path):
 
     installer = AppImageInstaller(mock_config)
 
-    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+    with patch('app_dir_launcher.operations.extract_appimage') as mock_extract:
         with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
             with patch(
                 'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
             ):
                 with patch('app_dir_launcher.installer.notify'):
 
-                    def run_cmd_side_effect(cmd, cwd, check):
-                        target = Path(cwd) / 'squashfs-root'
+                    def extract_side_effect(appimage_path, dest_parent, allow_execute=False):
+                        target = Path(dest_parent) / 'squashfs-root'
                         if target.exists():
                             shutil.rmtree(target)
-                        appimage_path = Path(cmd[0])
                         if 'App1' in str(appimage_path):
                             create_extracted_structure(target, 'App1', '1.0.0')
                         else:
                             create_extracted_structure(target, 'App2', '2.0.0')
-                        return MagicMock(returncode=0)
+                        return target
 
-                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_extract.side_effect = extract_side_effect
 
                     def find_side_effect(path):
                         path_str = str(path)
