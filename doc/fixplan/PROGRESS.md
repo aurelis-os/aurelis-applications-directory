@@ -61,7 +61,8 @@
   done: 108c29d — 66 passed
 - [x] 5.3 serialize wizards + dedupe
   done: d3b7351 — 67 passed
-- [ ] 5.4 start watching before startup scan; no blocking sleep on loop
+- [x] 5.4 start watching before startup scan; no blocking sleep on loop
+  done: bac2f68 — 68 passed
 - [ ] 5.5 (optional) inotify batching latency
 
 ## Phase 6 — packaging
