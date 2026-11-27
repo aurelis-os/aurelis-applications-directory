@@ -1,4 +1,4 @@
-.PHONY: test lint format run install uninstall
+.PHONY: test lint format run launch-test install uninstall
 
 test:
 	python -m pytest src/tests -v
@@ -15,17 +15,22 @@ run:
 launch-test:
 	HOME=$(CURDIR)/test/home $(CURDIR)/.venv/bin/python -m app_dir_launcher.appimage_launch $(APPIMAGE)
 
+VENV := $(HOME)/.local/share/app-dir-launcher/venv
+BIN := $(HOME)/.local/bin
+
 install:
-	sudo pip install .
-	sudo mkdir -p /etc/systemd/user
-	sudo cp systemd/app-dir-launcher.service /etc/systemd/user/
-	sudo systemctl daemon-reload
-	sudo systemctl --global enable app-dir-launcher.service
+	python3 -m venv $(VENV)
+	$(VENV)/bin/pip install .
+	mkdir -p $(BIN)
+	ln -sf $(VENV)/bin/app-dir-launcher $(BIN)/app-dir-launcher
+	ln -sf $(VENV)/bin/appimage-launch $(BIN)/appimage-launch
+	$(BIN)/app-dir-launcher --install-service
 
 uninstall:
-	sudo systemctl --global disable app-dir-launcher.service 2>/dev/null || true
-	sudo rm -f /etc/systemd/user/app-dir-launcher.service
-	sudo systemctl daemon-reload
-	sudo pip uninstall -y app-dir-launcher
+	systemctl --user disable --now app-dir-launcher.service 2>/dev/null || true
+	rm -f $(HOME)/.config/systemd/user/app-dir-launcher.service
+	systemctl --user daemon-reload 2>/dev/null || true
+	rm -f $(BIN)/app-dir-launcher $(BIN)/appimage-launch
+	rm -rf $(HOME)/.local/share/app-dir-launcher/venv
 
 .DEFAULT_GOAL := test

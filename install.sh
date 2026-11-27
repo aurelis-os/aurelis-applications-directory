@@ -2,23 +2,22 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/aurelis-os/aurelis-applications-directory"
-INSTALL_DIR="${HOME}/.local/share/aurelis-applications-directory"
+REF="${APP_DIR_LAUNCHER_REF:-main}"   # set to a tag or commit to pin a version
+SRC_DIR="${HOME}/.local/share/aurelis-applications-directory"
 
-echo "Installing aurelis-applications-directory system-wide from ${REPO_URL}..."
+echo "Installing app-dir-launcher for user ${USER} (ref: ${REF})..."
 
-# Clone or update the repository
-if [[ -d "${INSTALL_DIR}/.git" ]]; then
-    echo "Repository already exists, updating..."
-    git -C "${INSTALL_DIR}" pull
+if [[ -d "${SRC_DIR}/.git" ]]; then
+    git -C "${SRC_DIR}" fetch --tags --quiet origin
 else
-    echo "Cloning repository..."
-    git clone "${REPO_URL}" "${INSTALL_DIR}"
+    git clone --quiet "${REPO_URL}" "${SRC_DIR}"
+fi
+git -C "${SRC_DIR}" checkout --quiet "${REF}"
+if git -C "${SRC_DIR}" symbolic-ref --quiet HEAD >/dev/null; then
+    git -C "${SRC_DIR}" pull --quiet --ff-only
 fi
 
-# Run make install (system-wide, requires sudo)
-cd "${INSTALL_DIR}"
-sudo make install
+make -C "${SRC_DIR}" install
 
-echo "System-wide installation complete!"
-echo "The daemon will start automatically on next login for all users."
-echo "To start it now for current user: systemctl --user start app-dir-launcher.service"
+echo "Installed. The service starts with your graphical session."
+echo "Start it now with: systemctl --user start app-dir-launcher.service"

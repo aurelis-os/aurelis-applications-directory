@@ -1,20 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-INSTALL_DIR="${HOME}/.local/share/aurelis-applications-directory"
+SRC_DIR="${HOME}/.local/share/aurelis-applications-directory"
 
-echo "Uninstalling aurelis-applications-directory system-wide..."
-
-if [[ ! -d "${INSTALL_DIR}" ]]; then
-    echo "Installation directory not found: ${INSTALL_DIR}"
-    echo "Nothing to uninstall."
-    exit 0
+if [[ -f "${SRC_DIR}/Makefile" ]]; then
+    make -C "${SRC_DIR}" uninstall
+    rm -rf "${SRC_DIR}"
+else
+    echo "Source directory not found: ${SRC_DIR}; nothing to uninstall."
 fi
-
-cd "${INSTALL_DIR}"
-sudo make uninstall
-
-# Remove the installation directory
-rm -rf "${INSTALL_DIR}"
-
-echo "System-wide uninstallation complete!"
+echo "Uninstalled. Your installed AppImages in ~/.local/share/appimages were NOT touched."
