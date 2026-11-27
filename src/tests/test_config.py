@@ -131,3 +131,127 @@ def test_ensure_dirs(tmp_path: Path):
                 os.environ['HOME'] = old_home
             else:
                 del os.environ['HOME']
+
+
+def test_wizard_defaults_absent_in_toml():
+    """Test that wizard preferences load with defaults when missing from config.toml."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / 'home'
+        home.mkdir()
+        config_dir = home / '.config' / 'applications-directory-launcher'
+        config_dir.mkdir(parents=True)
+        # Create config.toml without wizard keys
+        (config_dir / 'config.toml').write_text("""
+watch_dir = "~/Applications"
+poll_interval = 30
+""")
+        import os
+
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(home)
+        try:
+            config = Config.load()
+            assert config.wizard_keep_appimage is False
+            assert config.wizard_appimage_disposition == 'pool'
+            assert config.wizard_old_version_action == 'remove'
+        finally:
+            if old_home:
+                os.environ['HOME'] = old_home
+            else:
+                del os.environ['HOME']
+
+
+def test_wizard_defaults_present_in_toml():
+    """Test that wizard preferences are loaded when present in config.toml."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / 'home'
+        home.mkdir()
+        config_dir = home / '.config' / 'applications-directory-launcher'
+        config_dir.mkdir(parents=True)
+        (config_dir / 'config.toml').write_text("""
+watch_dir = "~/Applications"
+poll_interval = 30
+wizard_keep_appimage = true
+wizard_appimage_disposition = "leave"
+wizard_old_version_action = "keep"
+""")
+        import os
+
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(home)
+        try:
+            config = Config.load()
+            assert config.wizard_keep_appimage is True
+            assert config.wizard_appimage_disposition == 'leave'
+            assert config.wizard_old_version_action == 'keep'
+        finally:
+            if old_home:
+                os.environ['HOME'] = old_home
+            else:
+                del os.environ['HOME']
+
+
+def test_config_save_round_trip():
+    """Test that config can be saved and reloaded with all fields preserved."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / 'home'
+        home.mkdir()
+        import os
+
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(home)
+        try:
+            # Create a config with custom values
+            config = Config.load()
+            config.watch_dir = home / 'CustomWatch'
+            config.install_dir = home / 'CustomInstall'
+            config.desktop_dir = home / 'CustomDesktop'
+            config.poll_interval = 60
+            config.debounce_seconds = 5
+            config.wizard_keep_appimage = True
+            config.wizard_appimage_disposition = 'leave'
+            config.wizard_old_version_action = 'keep'
+
+            # Save the config
+            config.save()
+
+            # Reload and verify all fields
+            config2 = Config.load()
+            assert config2.watch_dir == home / 'CustomWatch'
+            assert config2.install_dir == home / 'CustomInstall'
+            assert config2.desktop_dir == home / 'CustomDesktop'
+            assert config2.poll_interval == 60
+            assert config2.debounce_seconds == 5
+            assert config2.wizard_keep_appimage is True
+            assert config2.wizard_appimage_disposition == 'leave'
+            assert config2.wizard_old_version_action == 'keep'
+        finally:
+            if old_home:
+                os.environ['HOME'] = old_home
+            else:
+                del os.environ['HOME']
+
+
+def test_config_save_creates_dirs():
+    """Test that save() creates config directory if it doesn't exist."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / 'home'
+        home.mkdir()
+        import os
+
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(home)
+        try:
+            config_dir = home / '.config' / 'applications-directory-launcher'
+            assert not config_dir.exists()
+
+            config = Config.load()
+            config.save()
+
+            assert config_dir.exists()
+            assert (config_dir / 'config.toml').exists()
+        finally:
+            if old_home:
+                os.environ['HOME'] = old_home
+            else:
+                del os.environ['HOME']

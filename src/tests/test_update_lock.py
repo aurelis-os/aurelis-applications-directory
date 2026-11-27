@@ -53,7 +53,7 @@ def test_rename_refreshes_lock(home: Path, monkeypatch):
     old_link_name = 'Foo'
     old_link_path = watch_dir / old_link_name
     old_link_path.symlink_to(install_dir / 'Foo-1.0' / 'Foo-1.0.desktop')
-    
+
     manifest = {
         'id': 'Foo-1.0',
         'name': 'Foo',

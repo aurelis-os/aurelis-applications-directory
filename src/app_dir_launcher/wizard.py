@@ -193,7 +193,13 @@ class TwoPanel(QWidget):
 class UpdatePage(QWidget):
     proceed_text_changed = pyqtSignal(str)
 
-    def __init__(self, existing_name: str, existing_version: str, parent=None):
+    def __init__(
+        self,
+        existing_name: str,
+        existing_version: str,
+        config: Config | None = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self._existing_name = existing_name
         self._existing_version = existing_version
@@ -203,15 +209,20 @@ class UpdatePage(QWidget):
         vbox.setSpacing(0)
 
         self.panels = TwoPanel()
-        vbox.addWidget(self.panels, 1)
+        vbox.addWidget(self.panels)
 
         rl = self.panels.right_layout
         rl.addWidget(QLabel(f'Another version of <b>{existing_name}</b> is already installed.'))
         rl.addSpacing(12)
 
         self.remove_cb = QCheckBox(f'Remove the old version {existing_version}')
-        self.remove_cb.setChecked(True)
         self.keep_cb = QCheckBox('Keep the old version')
+        # Load defaults from config if provided
+        if config:
+            self.remove_cb.setChecked(config.wizard_old_version_action == 'remove')
+            self.keep_cb.setChecked(config.wizard_old_version_action == 'keep')
+        else:
+            self.remove_cb.setChecked(True)
         rl.addWidget(self.remove_cb)
         rl.addWidget(self.keep_cb)
         rl.addStretch()
@@ -242,7 +253,7 @@ class UpdatePage(QWidget):
 
 
 class InfoPage(QWidget):
-    def __init__(self, mode: str = 'install', parent=None):
+    def __init__(self, mode: str = 'install', config: Config | None = None, parent=None):
         """mode: 'install' or 'uninstall'"""
         super().__init__(parent)
         self._mode = mode
@@ -270,7 +281,11 @@ class InfoPage(QWidget):
 
         if mode == 'install':
             self.keep_cb = QCheckBox('Keep AppImage file')
-            self.keep_cb.setChecked(False)
+            # Load defaults from config if provided
+            if config:
+                self.keep_cb.setChecked(config.wizard_keep_appimage)
+            else:
+                self.keep_cb.setChecked(False)
             rl.addWidget(self.keep_cb)
 
             self._sub_options = QWidget()
@@ -278,12 +293,17 @@ class InfoPage(QWidget):
             sub_layout.setContentsMargins(20, 0, 0, 0)
             sub_layout.setSpacing(2)
             self.leave_rb = QCheckBox('Leave it alone')
-            # self.leave_rb.setChecked(True)
             self.pool_rb = QCheckBox('Move to Applications/Pool')
-            self.pool_rb.setChecked(True)
+            # Load disposition default from config if provided
+            if config:
+                self.pool_rb.setChecked(config.wizard_appimage_disposition == 'pool')
+                self.leave_rb.setChecked(config.wizard_appimage_disposition == 'leave')
+            else:
+                self.pool_rb.setChecked(True)
             sub_layout.addWidget(self.leave_rb)
             sub_layout.addWidget(self.pool_rb)
-            self._sub_options.setVisible(False)
+            # Show sub-options if keep_cb is checked (from config or default)
+            self._sub_options.setVisible(self.keep_cb.isChecked())
             rl.addWidget(self._sub_options)
 
             self.keep_cb.toggled.connect(self._sub_options.setVisible)
@@ -647,7 +667,7 @@ class InstallWizard(BaseWizard):
         self._existing_action: str | None = None
         self._locked_names: list[str] = []
 
-        self.info_page = InfoPage(mode='install')
+        self.info_page = InfoPage(mode='install', config=config)
         self.info_page.load_appimage(appimage_path)
 
         # Check for existing installation after loading info
@@ -676,7 +696,7 @@ class InstallWizard(BaseWizard):
 
         if existing:
             self._existing_manifest = existing
-            self._update_page = UpdatePage(existing['name'], existing['version'])
+            self._update_page = UpdatePage(existing['name'], existing['version'], config)
             self._update_page.proceed_text_changed.connect(self._proceed_btn.setText)
             self._update_page.proceed_text_changed.emit('Update')  # default
             self._proceed_btn.setText('Update')
@@ -704,6 +724,23 @@ class InstallWizard(BaseWizard):
         self._proceed_btn.clicked.connect(self._on_install)
 
     def _on_install(self):
+        # Save user preferences to config before starting install
+        try:
+            self.config.wizard_keep_appimage = self.info_page.keep_cb.isChecked()
+            if self.info_page.pool_rb.isChecked():
+                self.config.wizard_appimage_disposition = 'pool'
+            else:
+                self.config.wizard_appimage_disposition = 'leave'
+            # Save old version action if we have an existing app
+            if self._existing_action:
+                self.config.wizard_old_version_action = (
+                    'remove' if self._existing_action == 'replace' else 'keep'
+                )
+            self.config.save()
+        except Exception as e:
+            # Log but don't block install on save failure
+            logger.warning('Failed to save config preferences: %s', e)
+
         self._info = self.info_page.get_info()
         self._disposition = self.info_page.get_appimage_disposition()
         self.title_label.setText(f'Installing {self._info.get("name", "")}')

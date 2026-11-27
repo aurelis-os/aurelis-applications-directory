@@ -45,6 +45,30 @@ Restart the service after changing the file: `systemctl --user restart app-dir-l
 
 Uninstall only removes paths inside `watch_dir`, `install_dir` and `desktop_dir`, so keep these three directories separate from other data.
 
+## Wizard Preferences
+
+The installation wizard saves your choices as defaults for the next time it runs. These preferences are automatically written to `config.toml` when you change them in the wizard UI.
+
+```toml
+# Keep the AppImage file after installation (default: false)
+wizard_keep_appimage = false
+
+# Where to move kept AppImage: "leave" (in place) or "pool" (move to Applications/Pool)
+# This setting only applies when wizard_keep_appimage is true (default: "pool")
+wizard_appimage_disposition = "pool"
+
+# When updating an existing app: "remove" the old version or "keep" both versions (default: "remove")
+wizard_old_version_action = "remove"
+```
+
+**How it works:**
+- When you check "Keep AppImage file", that choice becomes the default for future installations
+- When you choose "Leave it alone" or "Move to Applications/Pool", that becomes the default
+- When you choose "Remove the old version" or "Keep the old version" during an update, that becomes the default for future updates
+
+These defaults are restored the next time you open the installation wizard with any AppImage file.
+
+
 ## ignore
 
 One glob pattern per line. Lines starting with `#` are comments; empty lines are skipped. Patterns are matched against the file **name** only, with shell-style `fnmatch` rules (`*`, `?`, `[seq]`, `[!seq]`). Matching is case-sensitive.
