@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 ProgressCallback = Callable[[str, float], None]
 
 
+class InstallError(Exception):
+    """Raised for an install problem that must roll back everything created so far."""
+
+
 def manifest_id(manifest: dict[str, Any]) -> str:
     """Stable identifier of an installation, e.g. 'Foo-1.0'."""
     return manifest.get('id') or str(manifest.get('desktop_name', '')).removesuffix('.desktop')
@@ -54,6 +58,7 @@ def cleanup_extract_dirs(install_dir: Path) -> int:
 class InstallOperations:
     def __init__(self, config: Config):
         self.config = config
+        self._created: list[Path] = []
 
     def install(
         self,
@@ -75,6 +80,7 @@ class InstallOperations:
             logger.error('Insufficient disk space for extraction')
             return False, None
 
+        self._created = []
         with tempfile.TemporaryDirectory(dir=self.config.install_dir, prefix='extract-') as tmpdir:
             tmp_path = Path(tmpdir)
             try:
@@ -88,7 +94,23 @@ class InstallOperations:
                 )
             except Exception as e:
                 logger.error('Installation failed for %s: %s', appimage_path, e)
+                self._rollback()
                 return False, None
+
+    def _rollback(self) -> None:
+        """Remove everything created by the failed install, newest first."""
+        roots = [self.config.install_dir, self.config.desktop_dir, self.config.watch_dir]
+        for path in reversed(self._created):
+            if not (path.exists() or path.is_symlink()):
+                continue
+            if not is_within(path, roots):
+                continue
+            try:
+                safe_rmtree(path)
+                logger.info('Rolled back %s', path)
+            except Exception as e:
+                logger.warning('Rollback could not remove %s: %s', path, e)
+        self._created = []
 
     def _install_to_temp(
         self,
@@ -153,14 +175,14 @@ class InstallOperations:
 
         shutil.move(str(extract_dir), str(final_dir))
         logger.info('Extracted to %s', final_dir)
+        self._created.append(final_dir)
 
         if progress_callback:
             progress_callback('Add launcher', 0.5)
 
         moved_desktop = find_desktop_file(final_dir)
         if not moved_desktop:
-            logger.error('No .desktop file found after move: %s', final_dir)
-            return False, None
+            raise InstallError(f'No .desktop file found after move: {final_dir}')
         moved_desktop.rename(final_dir / f'{final_name}.desktop')
         desktop = DesktopFile.parse(final_dir / f'{final_name}.desktop')
         desktop.set_version(version)
@@ -191,14 +213,23 @@ class InstallOperations:
 
         apps_link = self.config.desktop_dir / f'{final_name}.desktop'
         apps_link.symlink_to(final_dir / f'{final_name}.desktop')
+        self._created.append(apps_link)
 
         apps_name_link = self.config.watch_dir / safe_name
         if apps_name_link.exists() or apps_name_link.is_symlink():
             apps_name_link = self.config.watch_dir / f'{safe_name} - {safe_version}'
         apps_name_link.symlink_to(final_dir / f'{final_name}.desktop')
+        self._created.append(apps_name_link)
 
         if progress_callback:
             progress_callback('Test', 0.9)
+
+        manifest = self._create_manifest(
+            final_name, name, version, final_dir, apps_link, apps_name_link
+        )
+        manifest_path = self.config.install_dir / f'{final_name}.manifest'
+        write_json(manifest_path, manifest)
+        self._created.append(manifest_path)
 
         if disposition == 'delete':
             appimage_path.unlink()
@@ -211,12 +242,6 @@ class InstallOperations:
             logger.info('Moved AppImage to pool: %s', dest)
         else:
             logger.info('Keeping AppImage in place: %s', appimage_path)
-
-        manifest = self._create_manifest(
-            final_name, name, version, final_dir, apps_link, apps_name_link
-        )
-        manifest_path = self.config.install_dir / f'{final_name}.manifest'
-        write_json(manifest_path, manifest)
 
         if progress_callback:
             progress_callback('Test', 1.0)

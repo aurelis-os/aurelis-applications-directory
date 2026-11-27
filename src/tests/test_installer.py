@@ -372,3 +372,34 @@ async def test_failed_new_install_keeps_old(mock_config: Config, mock_appimage: 
     assert old_link.exists()
     # Assert: new version was not created
     assert not (mock_config.install_dir / 'TestApp-bad').exists()
+
+
+async def test_failed_install_rolls_back(mock_config: Config, mock_appimage: Path):
+    ops = InstallOperations(mock_config)
+
+    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+        with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
+            with patch('app_dir_launcher.operations.write_json', side_effect=OSError('disk full')):
+
+                def run_cmd_side_effect(cmd, cwd, check):
+                    target = Path(cwd) / 'squashfs-root'
+                    if target.exists():
+                        shutil.rmtree(target)
+                    create_extracted_structure(target)
+                    return MagicMock(returncode=0)
+
+                mock_run_cmd.side_effect = run_cmd_side_effect
+                mock_find.side_effect = lambda p: p / 'testapp.desktop'
+
+                result = ops.install(mock_appimage)
+
+                assert result == (False, None)
+
+    # Assert: the directory was rolled back
+    assert not (mock_config.install_dir / 'TestApp-1.0.0').exists()
+    # Assert: the desktop link was rolled back
+    assert not (mock_config.desktop_dir / 'TestApp-1.0.0.desktop').exists()
+    # Assert: the watch_dir link was rolled back
+    assert not (mock_config.watch_dir / 'TestApp').exists()
+    # Assert: the user's AppImage survives
+    assert mock_appimage.exists()
