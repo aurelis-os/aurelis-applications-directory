@@ -153,9 +153,12 @@ def safe_rmtree(path: Path) -> None:
 
 
 def find_desktop_file(root: Path) -> Path | None:
-    for desktop in root.rglob('*.desktop'):
-        return desktop
-    return None
+    """Find the application's .desktop file. Prefer the top level, then search recursively."""
+    top_level = sorted(p for p in root.glob('*.desktop') if p.is_file())
+    if top_level:
+        return top_level[0]
+    nested = sorted(p for p in root.rglob('*.desktop') if p.is_file())
+    return nested[0] if nested else None
 
 
 def get_free_space(path: Path) -> int:

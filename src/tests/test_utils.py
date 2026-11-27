@@ -77,6 +77,14 @@ def test_find_desktop_file_not_found(tmp_path: Path):
     assert result is None
 
 
+def test_find_desktop_file_prefers_top_level(tmp_path: Path):
+    nested = tmp_path / 'usr' / 'share' / 'applications'
+    nested.mkdir(parents=True)
+    (nested / 'aaa-other.desktop').write_text('[Desktop Entry]\n')
+    (tmp_path / 'zzz-main.desktop').write_text('[Desktop Entry]\n')
+    assert find_desktop_file(tmp_path) == tmp_path / 'zzz-main.desktop'
+
+
 def test_sanitize_name():
     assert sanitize_name('Foo (Beta).x') == 'Foo _Beta__x'
     assert sanitize_name('  Foo  ') == 'Foo'
