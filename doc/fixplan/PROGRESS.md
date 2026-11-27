@@ -15,7 +15,8 @@
 ## Phase 1 — data safety
 - [x] 1.1 move sanitize helpers to utils
   done: e190347 — 39 passed
-- [ ] 1.2 is_within path guard + manifest removal guard
+- [x] 1.2 is_within path guard + manifest removal guard
+  done: bbfe15c — 41 passed
 - [ ] 1.3 safe manual uninstall
 
 ## Phase 2 — detection & desktop files
