@@ -731,8 +731,8 @@ class InstallWizard(BaseWizard):
                 self.config.wizard_appimage_disposition = 'pool'
             else:
                 self.config.wizard_appimage_disposition = 'leave'
-            # Save old version action if we have an existing app
-            if self._existing_action:
+            # Save old version action if UpdatePage was shown (update scenario)
+            if self._update_page:
                 self.config.wizard_old_version_action = (
                     'remove' if self._existing_action == 'replace' else 'keep'
                 )

@@ -68,6 +68,8 @@ wizard_old_version_action = "remove"
 
 These defaults are restored the next time you open the installation wizard with any AppImage file.
 
+**Note:** The wizard saves preferences by rewriting `config.toml`. Any manual comments or formatting in the file will be lost. If you've hand-edited your config and want to preserve it, back it up before running the wizard.
+
 
 ## ignore
 
