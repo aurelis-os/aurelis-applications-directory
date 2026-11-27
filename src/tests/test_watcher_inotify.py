@@ -4,8 +4,6 @@ import asyncio
 import time
 from pathlib import Path
 
-import pytest
-
 from app_dir_launcher.watcher import FileWatcher
 
 
