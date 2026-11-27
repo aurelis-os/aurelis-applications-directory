@@ -9,7 +9,8 @@
   done: baseline — 37 passed
 - [x] 0.2 repo cleanup
   done: 871ff0e — 37 passed
-- [ ] 0.3 pyproject tidy
+- [x] 0.3 pyproject tidy
+  done: 22d25bf — 37 passed
 
 ## Phase 1 — data safety
 - [ ] 1.1 move sanitize helpers to utils
