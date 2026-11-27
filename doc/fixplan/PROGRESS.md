@@ -79,7 +79,8 @@
   done: adfbe41 — 73 passed
 - [x] 7.2 mktemp removal
   done: 3c939c6 — 73 passed
-- [ ] 7.3 extract without executing (extract.py)
+- [x] 7.3 extract without executing (extract.py)
+  done: 04c4515 — 76 passed
 - [ ] 7.4 use extract.py everywhere; no chmod before confirmation
 
 ## Phase 8 — docs & cleanup
