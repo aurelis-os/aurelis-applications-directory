@@ -15,15 +15,29 @@ A Python daemon that monitors `~/Applications` for AppImage files, automatically
 
 ## Installation
 
+### One-liner Install (Recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aurelis-os/aurelis-applications-directory/main/install.sh | bash
+```
+
+This downloads and runs the install script which clones the repository and runs `make install`.
+
+### One-liner Uninstall
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aurelis-os/aurelis-applications-directory/main/uninstall.sh | bash
+```
+
 ### From Source
 
 ```bash
-git clone https://github.com/aurelis/app-dir-launcher
-cd app-dir-launcher
-make install-service
+git clone https://github.com/aurelis-os/aurelis-applications-directory
+cd aurelis-applications-directory
+make install
 ```
 
-This installs and enables the systemd user service. The daemon will start automatically on your next login.
+This installs the Python package, installs and enables the systemd user service. The daemon will start automatically on your next login.
 
 To start it immediately without logging out:
 

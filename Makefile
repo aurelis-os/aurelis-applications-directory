@@ -1,4 +1,4 @@
-.PHONY: test lint format run install-service clean
+.PHONY: test lint format run install uninstall
 
 test:
 	python -m pytest src/tests -v
@@ -15,14 +15,17 @@ run:
 launch-test:
 	HOME=$(CURDIR)/test/home $(CURDIR)/.venv/bin/python -m app_dir_launcher.appimage_launch $(APPIMAGE)
 
-install-service:
-	mkdir -p ~/.config/systemd/user
-	cp systemd/app-dir-launcher.service ~/.config/systemd/user/
-	systemctl --user daemon-reload
-	systemctl --user enable --now app-dir-launcher.service
+install:
+	sudo pip install .
+	sudo mkdir -p /etc/systemd/user
+	sudo cp systemd/app-dir-launcher.service /etc/systemd/user/
+	sudo systemctl daemon-reload
+	sudo systemctl --global enable app-dir-launcher.service
 
-clean:
-	rm -rf ~/.local/share/appimages ~/.local/share/applications/*-*.desktop ~/Applications/*-*.desktop
-	rm -rf /tmp/app-dir-launcher-*
+uninstall:
+	sudo systemctl --global disable app-dir-launcher.service 2>/dev/null || true
+	sudo rm -f /etc/systemd/user/app-dir-launcher.service
+	sudo systemctl daemon-reload
+	sudo pip uninstall -y app-dir-launcher
 
 .DEFAULT_GOAL := test
