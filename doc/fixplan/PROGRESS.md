@@ -43,7 +43,8 @@
   done: 942c0c7 — 57 passed
 - [x] 3.5 update flow: install first, remove old after
   done: 7f63403 — 60 passed
-- [ ] 3.6 wizard uses new lookups; remove duplicate finder
+- [x] 3.6 wizard uses new lookups; remove duplicate finder
+  done: 0d2c597 — 60 passed
 
 ## Phase 4 — install robustness
 - [ ] 4.1 rollback on failure
