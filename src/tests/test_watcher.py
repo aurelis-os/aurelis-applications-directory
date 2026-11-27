@@ -246,3 +246,41 @@ async def test_locked_desktop_file_deletion_ignored(watch_dir: Path):
     assert events[0][0].name == 'unlocked.desktop'
     assert events[0][1] == 'deleted'
 
+
+async def test_locked_link_deletion_ignored_even_when_target_missing(watch_dir: Path):
+    """Lock check should work even when is_desktop_file returns False.
+    
+    This reproduces the exact bug: during an update-keep rename, the old symlink
+    is deleted but its target no longer resolves, so is_desktop_file(path) returns
+    False. The lock check must still fire based on filename alone.
+    """
+    events = []
+
+    async def callback(path: Path, event_type: str):
+        events.append((path, event_type))
+
+    def is_locked(name: str) -> bool:
+        return name == 'App'  # The plain-name link is locked during rename
+
+    watcher = FileWatcher(watch_dir, 30, 0.1, lambda p: False, is_locked=is_locked)
+
+    # Create a symlink to a desktop file that doesn't exist
+    # (simulates the scenario where the target has been moved/deleted)
+    broken_link = watch_dir / 'App'
+    broken_link.symlink_to('/nonexistent/path/to/App.desktop')
+
+    # Initial scan to establish baseline
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+    events.clear()
+
+    # Delete the symlink (while it's locked)
+    broken_link.unlink()
+
+    # Scan again
+    await watcher.scan_once(callback)
+    await asyncio.sleep(0.2)
+
+    # No deletion event should be reported because the link is locked
+    assert len(events) == 0
+

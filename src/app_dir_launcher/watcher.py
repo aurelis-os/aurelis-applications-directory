@@ -164,8 +164,8 @@ class FileWatcher:
                     if self.should_ignore(path):
                         continue
                     if event_type == 'deleted':
-                        # Check if link is locked (update in progress)
-                        if is_desktop_file(path) and self._is_locked and self._is_locked(path.name):
+                        # Check if link is locked (update in progress) - check name first, before file type
+                        if self._is_locked and self._is_locked(path.name):
                             logger.debug('Skipping deleted event for locked link: %s', path.name)
                             continue
                         if self._is_app_symlink and self._is_app_symlink(path.name):
@@ -241,10 +241,11 @@ class FileWatcher:
         for name in self._last_scan:
             if name not in current:
                 path = self.watch_dir / name
+                # Check if link is locked (update in progress) - check name first, before file type
+                if self._is_locked and self._is_locked(name):
+                    logger.debug('Skipping deleted event for locked link: %s', name)
+                    continue
                 if is_desktop_file(path):
-                    if self._is_locked and self._is_locked(name):
-                        logger.debug('Skipping deleted event for locked link: %s', name)
-                        continue
                     self._schedule_immediate(path, 'deleted')
                 else:
                     self._schedule_debounce(path)
@@ -278,11 +279,11 @@ class FileWatcher:
         for name in self._last_scan:
             if name not in current:
                 path = self.watch_dir / name
+                # Check if link is locked (update in progress) - check name first, before file type
+                if self._is_locked and self._is_locked(name):
+                    logger.debug('Skipping deleted event for locked link: %s', name)
+                    continue
                 if is_desktop_file(path):
-                    # Check if link is locked (update in progress)
-                    if self._is_locked and self._is_locked(name):
-                        logger.debug('Skipping deleted event for locked link: %s', name)
-                        continue
                     with self._lock:
                         self._pending_files[path] = 'deleted'
                 else:
