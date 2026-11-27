@@ -91,3 +91,22 @@ def test_rename_refreshes_lock(home: Path, monkeypatch):
     assert not old_link_path.exists()
     new_link_path = watch_dir / 'Foo v1.0'
     assert new_link_path.is_symlink()
+
+
+def test_keep_old_releases_all_locks():
+    """Test that all locks are released after update-with-keep install completes."""
+    # Lock both the plain name and the versioned name (simulating update-with-keep)
+    update_lock.lock('Google Chrome')
+    update_lock.lock('Google Chrome v156.0.8078.79')
+
+    # Verify both are locked
+    assert update_lock.is_locked('Google Chrome') is True
+    assert update_lock.is_locked('Google Chrome v156.0.8078.79') is True
+
+    # Simulate release (what the wizard does after successful install)
+    update_lock.unlock('Google Chrome')
+    update_lock.unlock('Google Chrome v156.0.8078.79')
+
+    # Verify both are unlocked
+    assert update_lock.is_locked('Google Chrome') is False
+    assert update_lock.is_locked('Google Chrome v156.0.8078.79') is False

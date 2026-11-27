@@ -817,18 +817,15 @@ class InstallWizard(BaseWizard):
     def _release_update_lock(self):
         from . import update_lock
 
-        if self._existing_action == 'keep':
-            # When keeping old version, only unlock the new versioned name (last entry).
-            # Let the old plain-name lock expire naturally via TTL since the old link
-            # no longer exists and we don't want the daemon to trigger uninstall.
-            if self._locked_names:
-                update_lock.unlock(self._locked_names[-1])
-                self._locked_names = []
-        else:
-            # For replace or no existing app, unlock all names
-            for name in self._locked_names:
-                update_lock.unlock(name)
-            self._locked_names = []
+        # Once install completes successfully, release all locks.
+        # The lock is only needed during the rename operation to prevent the daemon
+        # from seeing the intermediate deletion event. After install, both the
+        # versioned-name lock (for the renamed old link) and the plain-name lock
+        # (now assigned to the new link) must be released so the daemon can respond
+        # to future deletions.
+        for name in self._locked_names:
+            update_lock.unlock(name)
+        self._locked_names = []
 
 
 # ---------------------------------------------------------------------------

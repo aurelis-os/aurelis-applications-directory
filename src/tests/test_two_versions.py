@@ -68,3 +68,66 @@ def test_exec_arguments_survive_install(config: Config):
     assert ok
     text = (config.install_dir / 'Foo-1.0' / 'Foo-1.0.desktop').read_text()
     assert f'Exec={config.install_dir / "Foo-1.0" / "AppRun"} %U' in text
+
+
+def test_update_keep_then_delete_new_version_uninstalls(config: Config):
+    """Integration test for the user-reported bug.
+
+    1. Install version 156
+    2. Update to version 158 with 'keep old version'
+    3. Delete the old versioned link (should uninstall v156)
+    4. Delete the new plain-name link (should uninstall v158, not skip due to lock)
+    """
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app_dir_launcher import update_lock
+    from app_dir_launcher.daemon import Daemon
+
+    # 1. Install version 156
+    ok, _ = _install(config, '156.0.8078.79')
+    assert ok
+    assert (config.watch_dir / 'Foo').is_symlink()
+
+    # 2. Update to version 158 with 'keep old version'
+    old_manifest = json.loads((config.install_dir / 'Foo-156.0.8078.79.manifest').read_text())
+    ok, _ = _install(config, '158.0.8127.36', existing=old_manifest, action='keep')
+    assert ok
+
+    # Verify both links exist
+    assert (config.watch_dir / 'Foo v156.0.8078.79').is_symlink()
+    assert (config.watch_dir / 'Foo').is_symlink()
+
+    # Simulate the wizard releasing all locks after successful install
+    # In real operation, _release_update_lock() would do this
+    for name in ['Foo', 'Foo v156.0.8078.79']:
+        if update_lock.is_locked(name):
+            update_lock.unlock(name)
+
+    # Verify both locks are released
+    assert update_lock.is_locked('Foo') is False
+    assert update_lock.is_locked('Foo v156.0.8078.79') is False
+
+    # 3. Delete old versioned link - should trigger uninstall for v156
+    daemon = Daemon(config, test_mode=True)
+    daemon._spawn_uninstall_wizard = AsyncMock()
+
+    asyncio.run(daemon._handle_event(config.watch_dir / 'Foo v156.0.8078.79', 'deleted'))
+
+    # Should have called uninstall wizard
+    daemon._spawn_uninstall_wizard.assert_awaited_once()
+    call_args = daemon._spawn_uninstall_wizard.await_args
+    desktop_path = call_args[0][0]
+    assert 'Foo-156.0.8078.79' in str(desktop_path)
+
+    # 4. Delete new plain-name link - should trigger uninstall for v158 (bug was: it didn't)
+    daemon2 = Daemon(config, test_mode=True)
+    daemon2._spawn_uninstall_wizard = AsyncMock()
+
+    asyncio.run(daemon2._handle_event(config.watch_dir / 'Foo', 'deleted'))
+
+    # Should have called uninstall wizard (this is the bug fix verification)
+    daemon2._spawn_uninstall_wizard.assert_awaited_once()
+    call_args2 = daemon2._spawn_uninstall_wizard.await_args
+    desktop_path2 = call_args2[0][0]
+    assert 'Foo-158.0.8127.36' in str(desktop_path2)

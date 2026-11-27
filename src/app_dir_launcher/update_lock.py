@@ -9,18 +9,19 @@ When updating an app and keeping the old version, the old symlink (e.g., "AppNam
 renamed to include the version (e.g., "AppName v1.0"). This rename generates a deletion event
 for the old link name, which the daemon could misinterpret as a user-initiated removal.
 
-To prevent this race condition, two protections are in place:
+To prevent this race condition:
 
 1. Lock refresh before rename (operations.py): immediately before the filesystem rename, the
    lock on the old name is refreshed via lock(), extending its TTL by another LOCK_TTL_SECONDS
    from that moment.
 
-2. Selective unlock (wizard.py): when keeping the old version, the wizard only unlocks the new
-   versioned name. The old plain-name lock is never explicitly unlocked; it expires naturally
-   via TTL, ensuring it remains active when the daemon processes the deletion event.
+2. Release all locks after install (wizard.py): once the install completes successfully, ALL
+   locks are released. The lock is only needed during the rename operation itself; after the
+   new version is installed, the daemon should be free to respond to deletion of either the
+   old versioned link or the new plain-name link.
 
-The daemon checks is_locked() before spawning the uninstall wizard, so the deletion event is
-correctly ignored.
+The daemon checks is_locked() before spawning the uninstall wizard, so deletion events during
+the rename window are correctly ignored.
 """
 
 import json
