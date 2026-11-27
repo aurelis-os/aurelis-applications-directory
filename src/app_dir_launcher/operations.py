@@ -28,6 +28,11 @@ logger = logging.getLogger(__name__)
 ProgressCallback = Callable[[str, float], None]
 
 
+def manifest_id(manifest: dict[str, Any]) -> str:
+    """Stable identifier of an installation, e.g. 'Foo-1.0'."""
+    return manifest.get('id') or str(manifest.get('desktop_name', '')).removesuffix('.desktop')
+
+
 def cleanup_extract_dirs(install_dir: Path) -> int:
     """Remove leftover extract-* temporary directories.
 
@@ -235,9 +240,11 @@ class InstallOperations:
         add_entry(apps_name_link, 'symlink')
 
         return {
+            'id': final_name,
             'name': name,
             'version': version,
             'desktop_name': f'{final_name}.desktop',
+            'watch_link': str(apps_name_link),
             'entries': entries,
         }
 

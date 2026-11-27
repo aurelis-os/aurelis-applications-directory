@@ -1,5 +1,6 @@
 """Tests for AppImage installer."""
 
+import json
 import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -130,3 +131,34 @@ async def test_install_disk_space_check(mock_config: Config, mock_appimage: Path
             result = await installer.install(mock_appimage)
             assert result is False
             mock_notify.assert_called()
+
+
+async def test_manifest_has_id_and_watch_link(mock_config: Config, mock_appimage: Path):
+    installer = AppImageInstaller(mock_config)
+
+    with patch('app_dir_launcher.operations.run_cmd') as mock_run_cmd:
+        with patch('app_dir_launcher.operations.find_desktop_file') as mock_find:
+            with patch(
+                'app_dir_launcher.operations.get_file_mtime_iso', return_value='2024-01-01T00:00:00'
+            ):
+                with patch('app_dir_launcher.installer.notify') as mock_notify:
+
+                    def run_cmd_side_effect(cmd, cwd, check):
+                        target = Path(cwd) / 'squashfs-root'
+                        if target.exists():
+                            shutil.rmtree(target)
+                        create_extracted_structure(target)
+                        return MagicMock(returncode=0)
+
+                    mock_run_cmd.side_effect = run_cmd_side_effect
+                    mock_find.side_effect = lambda p: p / 'testapp.desktop'
+
+                    result = await installer.install(mock_appimage)
+
+                    assert result is True
+                    mock_notify.assert_called()
+
+    manifest_path = mock_config.install_dir / 'TestApp-1.0.0.manifest'
+    data = json.loads(manifest_path.read_text())
+    assert data['id'] == 'TestApp-1.0.0'
+    assert data['watch_link'].endswith('TestApp')
