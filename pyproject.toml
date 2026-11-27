@@ -6,7 +6,7 @@ readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.11"
 authors = [
-    {name = "Aurelis", email = "aurelis@example.com"}
+    {name = "Andrianos Papamarkou", email = "papamarkoua@gmail.com"}
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
