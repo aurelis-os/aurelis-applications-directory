@@ -158,6 +158,9 @@ async def test_update_keep_old_does_not_trigger_uninstall(config: Config):
     daemon = Daemon(config, test_mode=True)
     daemon._spawn_uninstall_wizard = AsyncMock()
 
+    # Lock the old name BEFORE the rename (simulating what wizard._lock_existing_links() does)
+    update_lock.lock('Foo')
+
     # Simulate update: use InstallOperations.rename_watch_dir_link (simulating the "keep old" action)
     ops = InstallOperations(config)
     ops.rename_watch_dir_link(manifest)
@@ -170,8 +173,11 @@ async def test_update_keep_old_does_not_trigger_uninstall(config: Config):
     # Trigger deletion event for 'Foo' (the old link name)
     await daemon._handle_event(link, 'deleted')
 
-    # Assert _spawn_uninstall_wizard was NOT called
+    # Assert _spawn_uninstall_wizard was NOT called (because the lock is still active)
     daemon._spawn_uninstall_wizard.assert_not_awaited()
 
-    # Verify the lock is still active (proving the lock refresh worked)
+    # Verify the lock is still active (the lock was established before rename and not disturbed)
     assert update_lock.is_locked('Foo') is True
+
+    # Clean up: unlock after the simulated install completes
+    update_lock.unlock('Foo')

@@ -11,14 +11,16 @@ for the old link name, which the daemon could misinterpret as a user-initiated r
 
 To prevent this race condition:
 
-1. Lock refresh before rename (operations.py): immediately before the filesystem rename, the
-   lock on the old name is refreshed via lock(), extending its TTL by another LOCK_TTL_SECONDS
-   from that moment.
+1. Lock all relevant names before install begins (wizard.py): before the worker thread starts,
+   the wizard locks both the current plain name and the future versioned name. The lock has a
+   15-minute TTL which is more than sufficient for the entire install operation.
 
-2. Release all locks after install (wizard.py): once the install completes successfully, ALL
-   locks are released. The lock is only needed during the rename operation itself; after the
-   new version is installed, the daemon should be free to respond to deletion of either the
-   old versioned link or the new plain-name link.
+2. Never disturb the lock during rename: the lock file is not written to during the rename
+   operation itself. The lock remains stable throughout the filesystem operations.
+
+3. Release all locks after install (wizard.py): once the install completes successfully, ALL
+   locks are released. After the new version is installed, the daemon is free to respond to
+   deletion of either the old versioned link or the new plain-name link.
 
 The daemon checks is_locked() before spawning the uninstall wizard, so deletion events during
 the rename window are correctly ignored.
