@@ -787,11 +787,10 @@ class InstallWizard(BaseWizard):
             self.progress_page.complete_step(idx)
 
     def _on_done(self, success: bool, _info: dict):
-        self._release_update_lock()
         self.progress_page.complete_all()
         close_btn = QPushButton('Close')
         close_btn.setDefault(True)
-        close_btn.clicked.connect(lambda: sys.exit(0 if success else 2))
+        close_btn.clicked.connect(lambda: self._exit_wizard(success))
         self.set_buttons([close_btn])
 
     def _lock_existing_links(self):
@@ -826,6 +825,11 @@ class InstallWizard(BaseWizard):
         for name in self._locked_names:
             update_lock.unlock(name)
         self._locked_names = []
+
+    def _exit_wizard(self, success: bool):
+        """Release update lock and exit the wizard."""
+        self._release_update_lock()
+        sys.exit(0 if success else 2)
 
 
 # ---------------------------------------------------------------------------
